@@ -751,13 +751,15 @@ impl App {
         self.prefs.path.as_ref().and_then(|p| p.parent()).map(|d| d.join("__backup.mdj"))
     }
 
-    /// Write the backup when it is due and the preference is on, and remember where it is.
+    /// Write the backup when it is due, the preference is on and the project has unsaved changes,
+    /// and remember where it is. The original writes it even with nothing unsaved, which makes a
+    /// stale copy of a saved file come back after a crash; UMLCraft does not.
     pub fn auto_backup(&mut self, now: std::time::Instant) {
         if now.duration_since(self.last_backup) < BACKUP_EVERY {
             return;
         }
         self.last_backup = now;
-        if !self.pref("general.auto-backup").as_bool().unwrap_or(true) {
+        if !self.modified || !self.pref("general.auto-backup").as_bool().unwrap_or(true) {
             return;
         }
         let Some(p) = self.backup_path() else { return };

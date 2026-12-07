@@ -186,11 +186,14 @@ pub fn fit_to_screen(x: f32, y: f32, w: f32, h: f32, sw: f32, sh: f32) -> (f32, 
 
 impl App {
     /// Open what the window was started for, in the original's order (app-context.js:688-728):
-    /// the auto-backup after a crash (unless another window opened this one), the file, the
+    /// the auto-backup after a crash (unless another window opened this one, or a file is given:
+    /// the original then shows the backup instead of the file asked for), the file, the
     /// template, the working file when "Auto load working file" is on and the app was launched
     /// without a file, else a new project.
     pub fn start(&mut self, s: Startup) {
-        if !(s.skip_backup || self.screenshot.is_some()) && self.recover_backup() {
+        // a file asked for (on the command line, or by the Finder) opens as it is on disk: the
+        // backup, if any, waits for the next launch without a file
+        if !(s.skip_backup || s.file.is_some() || self.screenshot.is_some()) && self.recover_backup() {
         } else if let Some(f) = s.file.clone() {
             self.open_path(f);
         } else if let Some(t) = s.template.clone() {

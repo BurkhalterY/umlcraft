@@ -1876,6 +1876,25 @@ fn auto_backup_and_recovery() {
     let mut c = App::new(None);
     c.prefs = crate::prefs::Prefs::load(Some(dir.join("preferences.json")));
     assert!(!c.recover_backup());
+    // a file given at launch opens from disk, and the backup waits for a launch without a file
+    a.auto_backup(t0 + crate::prefs::BACKUP_EVERY * 3);
+    assert!(dir.join("__backup.mdj").exists());
+    let mut d = App::new(None);
+    d.prefs = crate::prefs::Prefs::load(Some(dir.join("preferences.json")));
+    d.start(crate::window::Startup::from_args(&["examples/library.mdj".into()]));
+    assert!(d.filename.is_some() && !d.modified, "the file on disk, not the backup");
+    assert_eq!(d.repo.all_of("UMLClass").len(), crate::model::Repo::parse(&std::fs::read_to_string("examples/library.mdj").unwrap()).unwrap().all_of("UMLClass").len());
+    assert!(dir.join("__backup.mdj").exists(), "the backup is kept");
+    let mut e = App::new(None);
+    e.prefs = crate::prefs::Prefs::load(Some(dir.join("preferences.json")));
+    e.start(crate::window::Startup::from_args(&[]));
+    assert!(e.modified && e.filename.is_none(), "and recovered at a launch without a file");
+    // nothing unsaved: no backup
+    let mut f = App::new(None);
+    f.prefs = crate::prefs::Prefs::load(Some(dir.join("preferences.json")));
+    let t1 = f.last_backup;
+    f.auto_backup(t1 + crate::prefs::BACKUP_EVERY);
+    assert!(!f.modified && !dir.join("__backup.mdj").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
