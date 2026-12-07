@@ -2654,8 +2654,11 @@ impl App {
                         match c {
                             Comp::Button { label, hint, act: a } => {
                                 let b = ui.add(egui::Button::new(small(label)).fill(Color32::from_rgb(0xee, 0xee, 0xee)).small()).on_hover_text(hint.as_str());
-                                // taken on press: the text field loses focus (and the edit closes) before a release
-                                if b.is_pointer_button_down_on() {
+                                // taken on press: the text field loses focus (and the edit closes) before a
+                                // release. Only on the frame of the press: the edit that opens next (on the
+                                // new box) has its buttons at the same ids, and a held button would run
+                                // again on every frame
+                                if b.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) {
                                     act = Some(*a);
                                 }
                             }
