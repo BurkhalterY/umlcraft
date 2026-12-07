@@ -96,6 +96,32 @@ impl ScreenCanvas<'_> {
     }
 }
 
+impl ScreenCanvas<'_> {
+    /// Text in a face that has no italic, slanted by 12° as a browser draws it (the original draws
+    /// in Chromium): the text is laid out upright, turned into its mesh, and sheared about its
+    /// middle line, so its box stays where the upright text would be.
+    fn slanted_text(&self, pos: Pos2, a: Align2, t: &str, font: FontId, color: Color32) -> Rect {
+        let galley = self.painter.layout_no_wrap(t.to_string(), font, color);
+        let rect = a.anchor_size(pos, galley.size());
+        let ctx = self.painter.ctx();
+        let shape = egui::epaint::TextShape::new(rect.min, galley, color);
+        let mut tess = egui::epaint::Tessellator::new(ctx.pixels_per_point(), Default::default(), ctx.fonts(|f| f.font_image_size()), vec![]);
+        let mut mesh = egui::Mesh::default();
+        tess.tessellate_text(&shape, &mut mesh);
+        slant(&mut mesh, rect.center().y);
+        self.painter.add(egui::Shape::mesh(mesh));
+        rect
+    }
+}
+
+/// Shear a mesh to the right above `mid_y` and to the left below it, by tan 12°.
+pub fn slant(mesh: &mut egui::Mesh, mid_y: f32) {
+    const SKEW: f32 = 0.2126;
+    for v in &mut mesh.vertices {
+        v.pos.x += (mid_y - v.pos.y) * SKEW;
+    }
+}
+
 impl Canvas for ScreenCanvas<'_> {
     fn set_face(&mut self, face: &str) {
         if self.face != face {
@@ -168,7 +194,11 @@ impl Canvas for ScreenCanvas<'_> {
             _ => (b.x + b.w / 2.0, Align2::CENTER_CENTER),
         };
         let pos = self.pos(P { x, y: b.y + b.h / 2.0 });
-        let rect = self.painter.text(pos, a, t, font, c32(color));
+        let rect = if style & 2 != 0 && crate::fonts::synthetic_italic(&font.family) {
+            self.slanted_text(pos, a, t, font, c32(color))
+        } else {
+            self.painter.text(pos, a, t, font, c32(color))
+        };
         if underline {
             let y = rect.bottom() - 1.0;
             self.painter.line_segment([Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)], Stroke::new(1.0, c32(color)));

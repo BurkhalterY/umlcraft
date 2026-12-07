@@ -9682,3 +9682,25 @@ fn delete_from_model_in_the_explorer_menu() {
     assert!(!a.repo.alive(m));
     frame(&mut a, vec![]);
 }
+
+#[test]
+fn italic_without_an_italic_face() {
+    // a face without an italic is slanted on the screen, as a browser does
+    let mut m = egui::Mesh::default();
+    m.colored_vertex(egui::pos2(10.0, 0.0), egui::Color32::BLACK);
+    m.colored_vertex(egui::pos2(10.0, 20.0), egui::Color32::BLACK);
+    crate::canvas::slant(&mut m, 10.0);
+    assert!(m.vertices[0].pos.x > 10.0 && m.vertices[1].pos.x < 10.0, "the top leans right");
+    assert!((m.vertices[0].pos.x - 10.0 - (10.0 - m.vertices[1].pos.x)).abs() < 1e-4, "about the middle line");
+    // which faces need it: the italic of a family is checked, not trusted
+    let upright = std::fs::read("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf");
+    let italic = std::fs::read("/usr/share/fonts/truetype/liberation/LiberationSans-Italic.ttf");
+    if let (Ok(u), Ok(i)) = (upright, italic) {
+        assert!(!crate::fonts::is_italic(&u, 0) && crate::fonts::is_italic(&i, 0));
+    }
+    let fam = egui::FontFamily::Name("test-face-i".into());
+    crate::fonts::set_synthetic_italic("test-face-i", true);
+    assert!(crate::fonts::synthetic_italic(&fam));
+    crate::fonts::set_synthetic_italic("test-face-i", false);
+    assert!(!crate::fonts::synthetic_italic(&fam));
+}

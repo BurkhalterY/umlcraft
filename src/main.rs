@@ -88,6 +88,20 @@ fn first_existing(paths: &[&str]) -> Option<Vec<u8>> {
     paths.iter().find_map(|p| std::fs::read(p).ok())
 }
 
+/// The first of these files for a style: for an italic one, the first that is italic (fontconfig
+/// answers an italic request with an upright face when there is none), else the first that exists,
+/// with true to say it is upright.
+fn pick_face(paths: &[&str], italic: bool) -> Option<(Vec<u8>, bool)> {
+    let mut upright = None;
+    for b in paths.iter().filter_map(|p| std::fs::read(p).ok()) {
+        if !italic || fonts::is_italic(&b, 0) {
+            return Some((b, false));
+        }
+        upright.get_or_insert(b);
+    }
+    upright.map(|b| (b, true))
+}
+
 /// Diagram text uses an Arial-compatible face (the original's default font is Arial 13);
 /// the panels use a Source-Sans-like UI face when one is installed.
 /// The face the system gives for a font request, the way the original's engine resolves the
@@ -124,9 +138,12 @@ pub(crate) fn setup_fonts(ctx: &egui::Context) {
     for (name, paths) in faces {
         let refs: Vec<&str> = paths.iter().map(|s| s.as_str()).collect();
         let mut chain = vec![];
-        if let Some(bytes) = first_existing(&refs) {
+        let italic = name.ends_with("-i") || name.ends_with("-bi");
+        if let Some((bytes, upright)) = pick_face(&refs, italic) {
             fonts.font_data.insert(name.to_string(), Arc::new(FontData::from_owned(bytes)));
             chain.push(name.to_string());
+            // no italic face anywhere: the screen slants the upright one (fonts.rs)
+            fonts::set_synthetic_italic(name, upright);
         }
         chain.extend(fallback.iter().cloned());
         fonts.families.insert(FontFamily::Name(name.into()), chain);
