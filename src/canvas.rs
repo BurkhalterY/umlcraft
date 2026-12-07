@@ -28,6 +28,15 @@ pub fn diagram_family(style: u8) -> FontFamily {
     })
 }
 
+/// A wheel event's delta in points: a line is 40 points, egui's own step on desktops.
+pub fn wheel_points(unit: egui::MouseWheelUnit, delta: Vec2, page: f32) -> Vec2 {
+    match unit {
+        egui::MouseWheelUnit::Point => delta,
+        egui::MouseWheelUnit::Line => delta * 40.0,
+        egui::MouseWheelUnit::Page => delta * page,
+    }
+}
+
 /// Measures diagram text with the Arial-compatible fonts at 13px.
 pub struct EguiMeasure {
     pub ctx: egui::Context,
@@ -870,7 +879,20 @@ impl App {
 
     // ------------------------------------------------------------------ input
     fn handle_input(&mut self, ui: &mut egui::Ui, resp: &egui::Response, rect: Rect, d: Eid) {
-        let (pointer, mods, scroll_delta, wants_kb) = ui.input(|i| (i.pointer.clone(), i.modifiers, i.smooth_scroll_delta, i.focused.then_some(()).is_some()));
+        let (pointer, mods, wants_kb) = ui.input(|i| (i.pointer.clone(), i.modifiers, i.focused.then_some(()).is_some()));
+        // the wheel events as they came, with their own modifiers: egui turns Shift+wheel into a
+        // sideways delta and Ctrl/Cmd+wheel into a zoom factor, and smooths both over frames, while
+        // the original handles each event (diagram-editor.js:2273-2287)
+        let wheel: Vec<(Vec2, egui::Modifiers)> = ui.input(|i| {
+            i.raw
+                .events
+                .iter()
+                .filter_map(|e| match e {
+                    egui::Event::MouseWheel { unit, delta, modifiers, .. } => Some((wheel_points(*unit, *delta, i.viewport_rect().height()), *modifiers)),
+                    _ => None,
+                })
+                .collect()
+        });
         let _ = wants_kb;
         let origin = rect.min;
         let latest = pointer.latest_pos();
@@ -906,11 +928,15 @@ impl App {
         }
 
         if resp.hovered() {
-            if mods.command && scroll_delta.y != 0.0 {
-                let z = self.zoom + if scroll_delta.y > 0.0 { 0.1 } else { -0.1 };
-                self.set_zoom(z);
-            } else if scroll_delta != Vec2::ZERO {
-                self.wheel_scroll(scroll_delta, mods.shift);
+            for (delta, m) in wheel {
+                if m.command {
+                    if delta.y != 0.0 {
+                        let z = self.zoom + if delta.y > 0.0 { 0.1 } else { -0.1 };
+                        self.set_zoom(z);
+                    }
+                } else if delta != Vec2::ZERO {
+                    self.wheel_scroll(delta, m.shift);
+                }
             }
         }
 
@@ -1086,8 +1112,10 @@ impl App {
     /// A wheel or trackpad scroll: the delta moves the diagram's origin as it is, in diagram units,
     /// so at 200 % a notch travels twice as far on screen; Shift sends the vertical delta to X
     /// (diagram-editor.js:2270-2287, 2392-2394).
+    /// Scroll by a wheel event: with Shift and no sideways delta (macOS already turns Shift+wheel
+    /// into one), the vertical delta goes to X (diagram-editor.js:2281-2287).
     pub fn wheel_scroll(&mut self, delta: Vec2, shift: bool) {
-        let (dx, dy) = if shift { (-delta.y, 0.0) } else { (-delta.x, -delta.y) };
+        let (dx, dy) = if shift && delta.x == 0.0 { (-delta.y, 0.0) } else { (-delta.x, -delta.y) };
         self.scroll.x = (self.scroll.x + dx as f64).max(0.0);
         self.scroll.y = (self.scroll.y + dy as f64).max(0.0);
     }

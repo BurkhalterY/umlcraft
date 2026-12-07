@@ -4677,6 +4677,11 @@ fn the_wheel_moves_the_origin_in_diagram_units() {
     assert_eq!((a.scroll.x, a.scroll.y), (100.0, 140.0), "not divided by the zoom");
     a.wheel_scroll(egui::vec2(0.0, -30.0), true);
     assert_eq!((a.scroll.x, a.scroll.y), (130.0, 140.0), "Shift scrolls sideways");
+    a.wheel_scroll(egui::vec2(-20.0, 0.0), true);
+    assert_eq!((a.scroll.x, a.scroll.y), (150.0, 140.0), "a sideways delta with Shift (macOS) is kept as it is");
+    a.wheel_scroll(egui::vec2(-10.0, 0.0), false);
+    assert_eq!((a.scroll.x, a.scroll.y), (160.0, 140.0), "a trackpad scrolls sideways");
+    assert_eq!(crate::canvas::wheel_points(egui::MouseWheelUnit::Line, egui::vec2(0.0, -1.0), 600.0), egui::vec2(0.0, -40.0));
     a.wheel_scroll(egui::vec2(500.0, 500.0), false);
     assert_eq!((a.scroll.x, a.scroll.y), (0.0, 0.0), "never past the origin");
 }
