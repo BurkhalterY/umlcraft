@@ -31,7 +31,7 @@ StarUML quirks and bugs are kept in the list and marked as such, so a port can d
 | [Engine, files, export, CLI, validation and bundled extensions](6-engine-and-extensions.md) | 341 | 10 | 0 | 22 | 373 |
 | [Website and documentation](7-website-and-docs.md) | 245 | 11 | 0 | 59 | 315 |
 | **All StarUML features** | **1907** | **31** | **0** | **139** | **2077** |
-| [Beyond StarUML](8-beyond-staruml.md): UMLCraft's own features, not counted above | 1 | 1 | 0 | 0 | 2 |
+| [Beyond StarUML](8-beyond-staruml.md): UMLCraft's own features, not counted above | 2 | 1 | 0 | 0 | 3 |
 
 Recount after editing (prints one line per mark). Use `[1-7]` for the StarUML totals, and `8` for UMLCraft's own features:
 

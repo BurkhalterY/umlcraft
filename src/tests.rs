@@ -9741,3 +9741,44 @@ fn shortcut_keys_across_layouts_and_platforms() {
     press(&mut a, Key::G, Some(Key::G), Modifiers::MAC_CMD | Modifiers::COMMAND);
     assert_eq!(a.show_grid, !grid);
 }
+
+#[test]
+fn merge_generalizations() {
+    use egui::{Key, Modifiers};
+    let mut a = App::new(None);
+    let sup = a.change(|a| a.create_node("UMLClass", rect(200.0, 40.0, 100.0, 60.0))).unwrap();
+    let s1 = a.change(|a| a.create_node("UMLClass", rect(40.0, 200.0, 100.0, 60.0))).unwrap();
+    let s2 = a.change(|a| a.create_node("UMLClass", rect(360.0, 190.0, 100.0, 60.0))).unwrap();
+    let g = tool("UMLGeneralization", AssocInit::Plain);
+    let e1 = a.change(|a| a.create_edge(&g, s1, sup)).unwrap();
+    let e2 = a.change(|a| a.create_edge(&g, s2, sup)).unwrap();
+    // nothing selected, or a box nothing generalizes to: a toast, no change
+    a.selection.clear();
+    a.merge_generalizations();
+    a.select(vec![s1]);
+    let n = a.undo.len();
+    a.merge_generalizations();
+    assert_eq!(a.undo.len(), n);
+    assert_eq!(a.toasts.len(), 2);
+    // Ctrl+Alt+S on the super-class: each line rises from its sub-class to a bus halfway between
+    // the highest sub-class top (190) and the super-class bottom (100), then to its middle (250)
+    a.select(vec![sup]);
+    let ctx = egui::Context::default();
+    let ev = egui::Event::Key { key: Key::S, physical_key: Some(Key::S), pressed: true, repeat: false, modifiers: Modifiers::COMMAND | Modifiers::ALT };
+    let mut out = ctx.run_ui(egui::RawInput { events: vec![ev], ..Default::default() }, |ui| a.shortcuts(ui.ctx()));
+    out.textures_delta.clear();
+    assert_eq!(a.undo.len(), n + 1, "one undo step, and not a Save");
+    let y2 = ((190.0 + 100.0 + 15.0) / 2.0_f64).round();
+    for (e, tx, ty) in [(e1, 90.0, 200.0), (e2, 410.0, 190.0)] {
+        assert_eq!(a.repo.val(e, "lineStyle"), Some(json!(0)));
+        let pts = crate::views::points_of(&a.repo, e);
+        let want = [(tx, ty), (tx, y2), (250.0, y2), (250.0, 100.0)];
+        assert_eq!(pts.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>(), want);
+    }
+    // the layout keeps the bends and squares the ends on the boxes
+    let ms = measure();
+    crate::views::layout_diagram(&mut a.repo, &ms, a.diagram.unwrap());
+    let pts = crate::views::points_of(&a.repo, e1);
+    assert_eq!(pts.len(), 4);
+    assert_eq!((pts[1].y, pts[2].x), (y2, 250.0));
+}

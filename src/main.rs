@@ -33,6 +33,7 @@ mod html;
 mod layout;
 mod macos;
 mod markdown;
+mod merge;
 mod mermaid;
 mod mermaid_kinds;
 mod mermaid_sequence;

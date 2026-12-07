@@ -2337,7 +2337,7 @@ impl App {
             // the panel buttons in the order their extensions load (diagram-thumbnails, markdown,
             // minimap, relationship-view: diagram-thumbnails/main.js:44-46, markdown/main.js:42-44,
             // minimap/main.js:35, relationship-view/main.js:34)
-            for (key, tip) in [("zoomIn", "Zoom In"), ("zoomOut", "Zoom Out"), ("fit", "Fit To Window"), ("grid", "Show Grid"), ("image", "Export Diagram as PNG"), ("thumbnails", "Diagram Thumbnails"), ("markdown", "Markdown Documentation"), ("minimap", "Minimap"), ("relationships", "Relationship View")] {
+            for (key, tip) in [("zoomIn", "Zoom In"), ("zoomOut", "Zoom Out"), ("fit", "Fit To Window"), ("grid", "Show Grid"), ("image", "Export Diagram as PNG"), ("thumbnails", "Diagram Thumbnails"), ("markdown", "Markdown Documentation"), ("minimap", "Minimap"), ("relationships", "Relationship View"), ("mergeGeneralizations", "Merge Generalizations")] {
                 let (r, resp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
                 // a panel's button stays selected while its panel shows (markdown/main.js:66-80,
                 // minimap/main.js:47, 60)
@@ -2362,6 +2362,7 @@ impl App {
                         "thumbnails" => self.show_thumbnails = !self.show_thumbnails,
                         "minimap" => self.show_minimap = !self.show_minimap,
                         "relationships" => self.show_relationships = !self.show_relationships,
+                        "mergeGeneralizations" => self.merge_generalizations(),
                         _ => self.export_current(&ui.ctx().clone(), crate::export::Format::Png),
                     }
                 }
@@ -2695,6 +2696,11 @@ impl App {
                         }
                     }
                 });
+                // StarUML's Merge Generalizations extension (merge.rs)
+                if ui.add(self.key_button("Merge Generalizations", "merge-generalizations:merge")).clicked() {
+                    self.merge_generalizations();
+                    ui.close();
+                }
             });
             ui.menu_button("View", |ui| {
                 if ui.add(self.key_button("Quick Find...", "view:quick-find")).clicked() {
@@ -3153,6 +3159,10 @@ impl App {
         }
         if hit(sc(Modifiers::COMMAND, Key::O)) {
             self.cmd_open(&measure);
+        }
+        // Ctrl+Alt+S (Merge Generalizations) first: Ctrl+S also matches when Alt is held
+        if hit(sc(Modifiers::COMMAND | Modifiers::ALT, Key::S)) {
+            self.merge_generalizations();
         }
         if hit(sc(cs, Key::S)) {
             self.save_as(&measure);
