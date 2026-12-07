@@ -9033,6 +9033,19 @@ fn window_startup_arguments() {
     assert_eq!(s.file.as_deref(), Some(std::path::Path::new("examples/library.mdj")));
     assert_eq!(s.diagram.as_deref(), Some("Main"));
     assert!(!s.load_working && !s.skip_backup);
+    // the Finder's files (an Apple Event on macOS): the first is the start-up file, the others
+    // open after it; a file given on the command line comes first
+    let mut s = Startup::from_args(&[]);
+    let rest = s.take_opened(vec!["a.mdj".into(), "b.mdj".into()]);
+    assert_eq!(s.file.as_deref(), Some(std::path::Path::new("a.mdj")));
+    assert_eq!(rest, vec![std::path::PathBuf::from("b.mdj")]);
+    assert!(!s.load_working, "no working file when the Finder gave one");
+    let mut s = Startup::from_args(&[lib.clone()]);
+    assert_eq!(s.take_opened(vec!["a.mdj".into()]).len(), 1);
+    assert_eq!(s.file.as_deref(), Some(std::path::Path::new("examples/library.mdj")));
+    crate::macos::push(vec!["c.mdj".into()]);
+    assert_eq!(crate::macos::take(), vec![std::path::PathBuf::from("c.mdj")]);
+    assert!(crate::macos::take().is_empty());
     // a window opened by another skips the backup and the working file (application.js:246-258)
     let s = Startup::from_args(&["--new-window".into(), "--template".into(), "UML Conventional".into()]);
     assert!(s.skip_backup && !s.load_working);

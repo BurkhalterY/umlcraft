@@ -85,6 +85,18 @@ impl Startup {
     }
 }
 
+impl Startup {
+    /// Take the files the Finder launched the app with: the first becomes the start-up file unless
+    /// the command line gave one (or a template); the others are returned, to open after it.
+    pub fn take_opened(&mut self, mut opened: Vec<PathBuf>) -> Vec<PathBuf> {
+        if self.file.is_none() && self.template.is_none() && !opened.is_empty() {
+            self.file = Some(opened.remove(0));
+            self.load_working = false;
+        }
+        opened
+    }
+}
+
 /// Start another UMLCraft window with these arguments. The process is waited for on a thread of
 /// its own, so it leaves nothing behind when it ends.
 pub fn spawn(args: &[String]) -> std::io::Result<()> {
@@ -318,14 +330,26 @@ impl App {
         if HIDDEN_TITLE_BAR {
             self.title_bar_ui(ui);
         }
-        let Some(s) = self.shell.startup.take() else { return false };
+        let Some(mut s) = self.shell.startup.take() else {
+            // a file the Finder opens while the window is up: here or in a new window, as File › Open
+            for f in crate::macos::take() {
+                self.open_file(f);
+            }
+            return false;
+        };
         if self.shell.frames <= 1 {
             self.shell.startup = Some(s);
             splash_ui(ui);
             ctx.request_repaint();
             return true;
         }
+        // the files the Finder launched the app with: the first is the start-up file, the others
+        // open in windows of their own (main-process/main.js:44-66)
+        let opened = s.take_opened(crate::macos::take());
         self.start(s);
+        for f in opened {
+            self.open_file(f);
+        }
         false
     }
 

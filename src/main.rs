@@ -31,6 +31,7 @@ mod fragment;
 mod generate;
 mod html;
 mod layout;
+mod macos;
 mod markdown;
 mod mermaid;
 mod mermaid_kinds;
@@ -244,12 +245,15 @@ fn main() -> eframe::Result {
     }
     let viewport = window::title_bar_options(viewport);
     let options = eframe::NativeOptions { viewport, ..Default::default() };
+    // the files the Finder opens come as an Apple Event, not as arguments (macos.rs)
+    macos::install();
     let result = eframe::run_native(
         "UMLCraft",
         options,
         Box::new(move |cc| {
             setup_fonts(&cc.egui_ctx);
             setup_style(&cc.egui_ctx);
+            macos::set_context(&cc.egui_ctx);
             let shot = screenshot.is_some();
             let mut a = app::App::new(screenshot);
             // screenshots start from the defaults, so they do not depend on this machine's settings
