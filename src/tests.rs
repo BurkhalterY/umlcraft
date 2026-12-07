@@ -9646,3 +9646,39 @@ fn a_compartment_item_may_stop_inheriting_its_box_style() {
     assert_eq!(crate::views::view_font(&a.repo, row).1, 13.0);
     assert_eq!(a.repo.f(row, "height"), 13.0);
 }
+
+/// The middle of the first painted text that reads `text`.
+fn text_pos(shapes: &[egui::epaint::ClippedShape], text: &str) -> Option<egui::Pos2> {
+    fn find(s: &egui::Shape, text: &str) -> Option<egui::Pos2> {
+        match s {
+            egui::Shape::Text(t) if t.galley.text() == text => Some(t.pos + t.galley.rect.center().to_vec2()),
+            egui::Shape::Vec(v) => v.iter().find_map(|s| find(s, text)),
+            _ => None,
+        }
+    }
+    shapes.iter().find_map(|c| find(&c.shape, text))
+}
+
+#[test]
+fn delete_from_model_in_the_explorer_menu() {
+    // the menu went on asking about the element it had just deleted, and the app crashed
+    let mut a = App::new(None);
+    a.open_path("examples/library.mdj".into());
+    let m = a.repo.all_of("UMLClass").into_iter().find(|c| a.repo.name(*c) == "Loan").unwrap();
+    let ctx = egui::Context::default();
+    crate::setup_fonts(&ctx);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 800.0));
+    let mut frame = |a: &mut App, events: Vec<egui::Event>| {
+        let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), events, ..Default::default() }, |ui| a.model_menu(ui, m));
+        out.textures_delta.clear();
+        out.shapes
+    };
+    let shapes = frame(&mut a, vec![]);
+    let p = text_pos(&shapes, "Delete From Model").expect("the menu item");
+    let button = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    frame(&mut a, vec![egui::Event::PointerMoved(p)]);
+    frame(&mut a, vec![button(true)]);
+    frame(&mut a, vec![button(false)]);
+    assert!(!a.repo.alive(m));
+    frame(&mut a, vec![]);
+}

@@ -1304,6 +1304,10 @@ impl App {
     /// Delete From Model, Move Up, Move Down, Select In Diagram (menus/linux.json "model-explorer"),
     /// then UMLCraft's own Open Diagram and Tag Editor.
     pub(crate) fn model_menu(&mut self, ui: &mut egui::Ui, e: Eid) {
+        if !self.repo.alive(e) {
+            ui.close();
+            return;
+        }
         let t = self.repo.ty(e).to_string();
         self.last_area = Area::Explorer;
         self.add_diagram_menu(ui, e);
@@ -1325,6 +1329,10 @@ impl App {
         if ui.add_enabled(t != "Project", self.key_button("Delete From Model", "edit:delete-from-model")).clicked() {
             self.change(|a| a.delete_models(&[e]));
             ui.close();
+        }
+        // Cut and Delete From Model removed the element: the rest of the menu asks about it
+        if !self.repo.alive(e) {
+            return;
         }
         ui.separator();
         self.move_items(ui);
