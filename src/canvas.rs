@@ -2625,7 +2625,7 @@ impl App {
                                 Some(ItemKey::AddOperation)
                             } else if i.consume_key(Modifiers::COMMAND, Key::Enter) {
                                 Some(ItemKey::Add)
-                            } else if item && i.consume_key(Modifiers::COMMAND, Key::Delete) {
+                            } else if item && crate::keymap::consume(i, Modifiers::COMMAND, Key::Delete, false) {
                                 Some(ItemKey::Delete)
                             } else if item && i.consume_key(Modifiers::COMMAND, Key::ArrowUp) {
                                 Some(ItemKey::Move(true))

@@ -1436,7 +1436,9 @@ impl App {
                 self.start_tree_rename();
             }
         }
-        if ui.ui_contains_pointer() && ui.input(|i| i.key_pressed(egui::Key::Delete)) && self.last_area == Area::Explorer && !text_field_focused(ui.ctx()) {
+        // (on macOS the Backspace key, which Mac keyboards label "delete")
+        let delete = ui.input(|i| i.key_pressed(egui::Key::Delete) || (cfg!(target_os = "macos") && i.key_pressed(egui::Key::Backspace) && !i.modifiers.command));
+        if ui.ui_contains_pointer() && delete && self.last_area == Area::Explorer && !text_field_focused(ui.ctx()) {
             if let Some(f) = self.focus.filter(|f| self.repo.ty(*f) != "Project" && !self.is_view(*f)) {
                 self.change(|a| a.delete_models(&[f]));
             }
@@ -3107,7 +3109,7 @@ impl App {
         let measure = EguiMeasure { ctx: ctx.clone() };
         let sc = |m: Modifiers, k: Key| KeyboardShortcut::new(m, k);
         let cs = Modifiers::COMMAND | Modifiers::SHIFT;
-        let hit = |s: KeyboardShortcut| !(typing && crate::keymap::is_edit_key(s.modifiers, s.logical_key)) && ctx.input_mut(|i| i.consume_shortcut(&s));
+        let hit = |s: KeyboardShortcut| !(typing && crate::keymap::is_edit_key(s.modifiers, s.logical_key)) && ctx.input_mut(|i| crate::keymap::consume(i, s.modifiers, s.logical_key, false));
         // the user's keymap.json wins over the built-in shortcuts
         self.user_shortcuts(ctx, typing);
         // Ctrl+Shift toggles first: a Ctrl shortcut also matches when Shift is held (Ctrl+N, Ctrl+A…)

@@ -9704,3 +9704,40 @@ fn italic_without_an_italic_face() {
     crate::fonts::set_synthetic_italic("test-face-i", false);
     assert!(!crate::fonts::synthetic_italic(&fam));
 }
+
+#[test]
+fn shortcut_keys_across_layouts_and_platforms() {
+    use crate::keymap::key_matches;
+    use egui::{Key, Modifiers};
+    // Shift+1 gives "!", an AZERTY 4 key "'": the digit is the physical key
+    assert!(key_matches(Key::Exclamationmark, Some(Key::Num1), Key::Num1, false));
+    assert!(key_matches(Key::Quote, Some(Key::Num4), Key::Num4, false));
+    // a letter is the layout's: Ctrl+A on AZERTY (the QWERTY Q key) is not Ctrl+Q
+    assert!(!key_matches(Key::A, Some(Key::Q), Key::Q, false));
+    assert!(key_matches(Key::A, Some(Key::Q), Key::A, false));
+    // the Mac "delete" key is Backspace
+    assert!(key_matches(Key::Backspace, Some(Key::Backspace), Key::Delete, true));
+    assert!(!key_matches(Key::Backspace, Some(Key::Backspace), Key::Delete, false));
+
+    let ctx = egui::Context::default();
+    crate::setup_fonts(&ctx);
+    let mut a = App::new(None);
+    let v = a.change(|a| a.create_node("UMLClass", rect(40.0, 40.0, 100.0, 60.0))).unwrap();
+    a.select(vec![v]);
+    let mut press = |a: &mut App, key: Key, physical_key: Option<Key>, modifiers: Modifiers| {
+        let ev = egui::Event::Key { key, physical_key, pressed: true, repeat: false, modifiers };
+        let mut out = ctx.run_ui(egui::RawInput { events: vec![ev], ..Default::default() }, |ui| a.shortcuts(ui.ctx()));
+        out.textures_delta.clear();
+    };
+    // Ctrl+Shift+1 (Stereotype Display: Label), as the keyboard reports it
+    press(&mut a, Key::Exclamationmark, Some(Key::Num1), Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(a.repo.str(v, "stereotypeDisplay"), crate::style::STEREOTYPE_DISPLAYS[1].0);
+    // Ctrl+4 on AZERTY toggles the status bar
+    let bar = a.show_statusbar;
+    press(&mut a, Key::Quote, Some(Key::Num4), Modifiers::COMMAND);
+    assert_eq!(a.show_statusbar, !bar);
+    // Cmd on macOS (egui sets both mac_cmd and command)
+    let grid = a.show_grid;
+    press(&mut a, Key::G, Some(Key::G), Modifiers::MAC_CMD | Modifiers::COMMAND);
+    assert_eq!(a.show_grid, !grid);
+}
