@@ -162,7 +162,7 @@ UMLCraft keeps a project as the very JSON objects the file contains, so it under
 | `src/pdf.rs`, `src/pdf_font.rs` | Print to PDF: the dialog, its remembered options, and a small PDF writer that draws diagrams as vector shapes with embedded font subsets |
 | `src/canvas.rs`, `src/parse.rs`, `src/align.rs`, `src/clipboard.rs`, `src/style.rs`, `src/related.rs`, `src/quickedit.rs` | The diagram canvas, the typed attribute and operation lines, Format › Alignment, cut, copy and paste, view colours, the inline edit's "add related element" buttons, and where its dropdowns and buttons sit around the field |
 | `src/colorvars.rs` | StarUML 8's colour variables (`$background`, `$blue9`…) drawn in theme colours, the Convert / Keep Colors question and File › Export › StarUML V7 |
-| `src/splitter.rs` | Panel splitters: drag a panel's edge to resize it, or below 10 px to hide it |
+| `src/splitter.rs` | Panel splitters: drag a panel's edge to resize it, or below 10 px to hide it; a hidden side panel's handle to drag or click it back |
 | `src/main.rs`, `src/cli.rs`, `src/selector.rs` | Start-up, the window, and the command line (`umlcraft ejs`, `image`, `pdf`, `html`, `exec`, `--help`) with the element selector language |
 | `src/window.rs`, `src/fonts.rs` | The application shell (one window per project, start-up order, splash screen, macOS title bar, close prompt) and the diagram font faces (system and user fonts, CJK fallbacks) |
 | `src/update.rs` | The update check at launch and from Help › Check for Updates: GitHub's releases, and the "Update available" prompt |

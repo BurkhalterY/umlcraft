@@ -3347,6 +3347,33 @@ fn splitters_resize_and_collapse_panels() {
     drag(&mut a, (2.0, 300.0), (150.0, 300.0));
     assert!(a.show_sidebar);
     assert!((a.panel_size("sidebar") - 148.0).abs() < 4.0, "{}", a.panel_size("sidebar"));
+    // the navigator (the right panel) hides the same way, and keeps the size it had (issue #21)
+    let nav = a.panel_size("navigator");
+    drag(&mut a, (1200.0 - nav, 300.0), (1199.0, 300.0));
+    assert!(!a.show_navigator);
+    assert_eq!(a.panel_size("navigator"), nav);
+    // its handle takes room of its own at the window edge: a click brings it back at that size
+    let click = |a: &mut App, x: f32| {
+        frame(a, vec![moved(x, 300.0)]);
+        frame(a, vec![button(x, 300.0, true)]);
+        frame(a, vec![button(x, 300.0, false)]);
+        frame(a, vec![]);
+    };
+    click(&mut a, 1196.0);
+    assert!(a.show_navigator);
+    assert_eq!(a.panel_size("navigator"), nav);
+    // and dragging the handle out shows it at the dragged size
+    drag(&mut a, (1200.0 - nav, 300.0), (1199.0, 300.0));
+    assert!(!a.show_navigator);
+    drag(&mut a, (1196.0, 300.0), (1000.0, 300.0));
+    assert!(a.show_navigator);
+    assert!((a.panel_size("navigator") - 196.0).abs() < 6.0, "{}", a.panel_size("navigator"));
+    // a size dragged too small to use is not where View › Navigator brings it back
+    a.panel_sizes.insert("navigator".into(), 12.0);
+    a.set_panel(1, false);
+    a.run_command(&ctx, "view:navigator");
+    assert!(a.show_navigator);
+    assert_eq!(a.panel_size("navigator"), crate::ui::NAVIGATOR_WIDTH);
     // the sizes are stored with the preferences
     a.store_prefs();
     assert_eq!(a.prefs.get("_viewState.sidebar.size").and_then(|v| v.as_f64()), Some(a.panel_size("sidebar").round() as f64));
