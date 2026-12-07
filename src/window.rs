@@ -349,6 +349,10 @@ impl App {
         // the files the Finder launched the app with: the first is the start-up file, the others
         // open in windows of their own (main-process/main.js:44-66)
         let opened = s.take_opened(crate::macos::take());
+        // the update check at launch, not in the windows another window opens (app-context.js:746-750)
+        if self.check_updates_on_start && !s.skip_backup && self.pref("checkUpdate.checkUpdateOnStart").as_bool().unwrap_or(true) {
+            self.check_for_updates(&ctx, false);
+        }
         self.start(s);
         for f in opened {
             self.open_file(f);

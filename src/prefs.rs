@@ -240,6 +240,7 @@ pub fn description(key: &str, label: &str, header: &str) -> String {
     let fixed = match key {
         "general.working-file" => "Load the latest working file automatically when app launch",
         "general.auto-backup" => "Backup working model automatically",
+        "checkUpdate.checkUpdateOnStart" => "Check for a newer version of UMLCraft when the app launches.",
         "theme.default" => "Default theme of UI.",
         "view.font" => "Default font face of view elements.",
         "view.fontSize" => "Default font size of view elements.",
@@ -281,6 +282,7 @@ pub fn items() -> Vec<(&'static str, &'static str, &'static str, Kind, Value)> {
         ("General", "", "General", Kind::Header, Value::Null),
         ("General", "general.working-file", "Auto load working file", Kind::Check, json!(false)),
         ("General", "general.auto-backup", "Auto backup", Kind::Check, json!(true)),
+        ("General", "checkUpdate.checkUpdateOnStart", "Check Updates on Start", Kind::Check, json!(true)),
         ("General", "theme.default", "Default Theme", Kind::Theme, json!("dark")),
         ("General", "", "View", Kind::Header, Value::Null),
         ("General", "view.font", "Font Face", Kind::Font, json!("Arial")),

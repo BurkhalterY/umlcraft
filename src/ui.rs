@@ -2791,6 +2791,12 @@ impl App {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(RELEASES_URL));
                     ui.close();
                 }
+                // asks GitHub for a newer release (update.rs)
+                if ui.add_enabled(self.update_rx.is_none(), egui::Button::new("Check for Updates...")).clicked() {
+                    let ctx = ui.ctx().clone();
+                    self.check_for_updates(&ctx, true);
+                    ui.close();
+                }
                 ui.separator();
                 if ui.button("About UMLCraft").clicked() {
                     self.about_open = true;
@@ -3429,6 +3435,7 @@ impl App {
     /// Whether a dialog is open (the Command Palette, which handles its own keys, aside).
     pub fn modal_open(&self) -> bool {
         self.about_open
+            || self.update_offer.is_some()
             || self.message.is_some()
             || self.list_picker.is_some()
             || !self.boxes.is_empty()
@@ -3481,6 +3488,7 @@ impl App {
                 }
             });
         }
+        self.update_ui(ctx);
         self.list_picker_ui(ctx);
         self.color_dialog_ui(ctx);
         self.list_editor_ui(ctx);
@@ -4063,7 +4071,7 @@ impl App {
 }
 
 /// The app icon as a texture, loaded once (packaging/icons).
-fn app_icon(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+pub(crate) fn app_icon(ctx: &egui::Context) -> Option<egui::TextureHandle> {
     let id = egui::Id::new("app-icon");
     if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
         return Some(t);

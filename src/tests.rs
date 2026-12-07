@@ -9782,3 +9782,47 @@ fn merge_generalizations() {
     assert_eq!(pts.len(), 4);
     assert_eq!((pts[1].y, pts[2].x), (y2, 250.0));
 }
+
+#[test]
+fn update_check_offers_a_newer_release() {
+    use crate::update::{installer, newest, version};
+    assert_eq!(version("v0.2.3"), Some((0, 2, 3)));
+    assert_eq!(version("1.0"), None);
+    assert_eq!(version("v1.0.0-beta"), None);
+    let rel = |tag: &str, pre: bool| {
+        json!({"tag_name": tag, "prerelease": pre, "draft": false, "html_url": format!("https://example.org/{tag}"),
+            "assets": [{"name": format!("UMLCraft-{}-windows-x64.msi", &tag[1..]), "browser_download_url": "win.msi"},
+                       {"name": "UMLCraft-x-macos-universal.dmg", "browser_download_url": "mac.dmg"}]})
+    };
+    // the newest non-prerelease release above the running version, whatever the order
+    let list = json!([rel("v0.2.3", false), rel("v0.10.0", true), rel("v0.9.1", false), rel("v0.2.10", false)]);
+    let r = newest(&list, "0.2.3").unwrap();
+    assert_eq!((r.version.as_str(), r.page.as_str()), ("0.9.1", "https://example.org/v0.9.1"));
+    assert!(newest(&list, "0.9.1").is_none());
+    assert!(newest(&json!({"message": "rate limited"}), "0.1.0").is_none());
+    // the installer for this system: the .msi or the .dmg; Linux gets the release page
+    let assets: Vec<(String, String)> = [("UMLCraft-1.0.0-windows-x64.msi", "x64"), ("UMLCraft-1.0.0-windows-arm64.msi", "arm"), ("UMLCraft-1.0.0-macos-universal.dmg", "dmg")]
+        .iter()
+        .map(|(n, u)| (n.to_string(), u.to_string()))
+        .collect();
+    assert_eq!(installer(&assets, "windows", "x86_64").as_deref(), Some("x64"));
+    assert_eq!(installer(&assets, "windows", "aarch64").as_deref(), Some("arm"));
+    assert_eq!(installer(&assets, "macos", "aarch64").as_deref(), Some("dmg"));
+    assert_eq!(installer(&assets, "linux", "x86_64"), None);
+
+    // a release found opens the prompt; "no update" and failures are only reported when asked for
+    let mut a = App::new(None);
+    a.take_update(Ok(None), false);
+    a.take_update(Err("offline".into()), false);
+    assert!(a.boxes.is_empty() && a.message.is_none() && !a.modal_open());
+    a.take_update(Ok(None), true);
+    assert!(a.boxes[0].1.ends_with("is the newest version."));
+    a.take_update(Err("offline".into()), true);
+    assert_eq!(a.message, Some(("The update check failed.".into(), "offline".into())));
+    a.boxes.clear();
+    a.message = None;
+    a.take_update(Ok(Some(r)), false);
+    assert!(a.update_offer.is_some() && a.modal_open());
+    // the preference that turns the check at launch off
+    assert!(crate::prefs::items().iter().any(|i| i.1 == "checkUpdate.checkUpdateOnStart" && i.4 == json!(true)));
+}

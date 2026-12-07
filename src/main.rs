@@ -70,6 +70,7 @@ mod templates;
 mod thumbs;
 mod timing;
 mod ui;
+mod update;
 mod validate;
 mod views;
 mod window;
@@ -287,6 +288,7 @@ fn main() -> eframe::Result {
                     }
                 }
                 a.validate_in_background = Some(cc.egui_ctx.clone());
+                a.check_updates_on_start = true;
             }
             // a screenshot opens its file at once; a window shows its splash screen first
             if shot {

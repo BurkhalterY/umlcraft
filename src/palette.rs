@@ -147,6 +147,7 @@ pub const COMMANDS: &[Command] = &[
     c("help:documentation", "Documentation", ""),
     c("help:forum", "Forum", ""),
     c("help:release-notes", "Release Notes", ""),
+    c("help:check-for-updates", "Check for Updates...", ""),
     c("help:about", "About UMLCraft", ""),
 ];
 
@@ -330,6 +331,7 @@ impl App {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             "help:about" => self.about_open = true,
+            "help:check-for-updates" => self.check_for_updates(ctx, true),
             "uml:apply-profile.uml-standard" => self.apply_standard_profile(),
             "view:command-palette" => self.open_palette(Mode::Commands),
             "find:find" => self.open_find(),

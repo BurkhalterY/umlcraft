@@ -23,14 +23,14 @@ StarUML quirks and bugs are kept in the list and marked as such, so a port can d
 
 | File | ✅ | 🟡 | ❌ | ➖ | Items |
 |---|---|---|---|---|---|
-| [Menus and keyboard shortcuts](1-menus-and-shortcuts.md) | 436 | 2 | 0 | 7 | 445 |
+| [Menus and keyboard shortcuts](1-menus-and-shortcuts.md) | 437 | 2 | 0 | 6 | 445 |
 | [Toolbox items](2-toolbox.md) | 333 | 8 | 0 | 0 | 341 |
-| [Preferences](3-preferences.md) | 139 | 0 | 0 | 1 | 140 |
+| [Preferences](3-preferences.md) | 140 | 0 | 0 | 0 | 140 |
 | [Diagram canvas and editing](4-canvas.md) | 236 | 0 | 0 | 8 | 244 |
-| [Panels, views and dialogs](5-panels-and-dialogs.md) | 177 | 0 | 0 | 42 | 219 |
-| [Engine, files, export, CLI, validation and bundled extensions](6-engine-and-extensions.md) | 341 | 10 | 0 | 22 | 373 |
-| [Website and documentation](7-website-and-docs.md) | 245 | 11 | 0 | 59 | 315 |
-| **All StarUML features** | **1907** | **31** | **0** | **139** | **2077** |
+| [Panels, views and dialogs](5-panels-and-dialogs.md) | 178 | 1 | 1 | 39 | 219 |
+| [Engine, files, export, CLI, validation and bundled extensions](6-engine-and-extensions.md) | 341 | 12 | 0 | 20 | 373 |
+| [Website and documentation](7-website-and-docs.md) | 246 | 11 | 0 | 58 | 315 |
+| **All StarUML features** | **1911** | **34** | **1** | **131** | **2077** |
 | [Beyond StarUML](8-beyond-staruml.md): UMLCraft's own features, not counted above | 2 | 1 | 0 | 0 | 3 |
 
 Recount after editing (prints one line per mark). Use `[1-7]` for the StarUML totals, and `8` for UMLCraft's own features:
