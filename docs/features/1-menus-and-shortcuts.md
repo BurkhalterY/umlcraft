@@ -75,8 +75,8 @@ StarUML 7.1.1 main menus, context menus and keymaps, from every `menus/*.json` a
 | `ctrl-9` | `view:fit-to-window` | ✅ | Ctrl+9, centred on the bounding box (src/ui.rs:2464; src/canvas.rs:2331) | resources/default/keymaps/linux.json |
 | `ctrl-g` | `view:show-grid` | ✅ | Ctrl+G (src/ui.rs:2471) | resources/default/keymaps/linux.json |
 | `ctrl-shift-g` | `view:snap-to-grid` | ✅ | Ctrl+Shift+G, checked before Ctrl+G so it is not taken as Show Grid (src/ui.rs:2468) | resources/default/keymaps/linux.json |
-| `ctrl-1` | `view:sidebar` | ✅ | View › Sidebar check item and Ctrl+1; kept in the preferences file (src/ui.rs:1972-1977, 2478-2484; src/prefs.rs:85-91) | resources/default/keymaps/linux.json |
-| `ctrl-2` | `view:navigator` | ✅ | View › Navigator check item and Ctrl+2; kept in the preferences file (src/ui.rs:1972-1977, 2478-2484; src/prefs.rs:85-91) | resources/default/keymaps/linux.json |
+| `ctrl-1` | `view:sidebar` | ✅ | View › Sidebar check item (its tooltip names the left panel) and Ctrl+1; it comes back at a usable size; kept in the preferences file (src/ui.rs:2755-2761, 3297-3302, 3815-3825; src/prefs.rs:100-101, 128-129) | resources/default/keymaps/linux.json |
+| `ctrl-2` | `view:navigator` | ✅ | View › Navigator check item (its tooltip names the right panel) and Ctrl+2; it comes back at a usable size; kept in the preferences file (src/ui.rs:2755-2761, 3297-3302, 3815-3825; src/prefs.rs:100-101, 128-129) | resources/default/keymaps/linux.json |
 | `ctrl-3` | `view:toolbar` | ✅ | View › Toolbar check item and Ctrl+3; kept in the preferences file (src/ui.rs:1972-1977, 2478-2484; src/prefs.rs:85-91) | resources/default/keymaps/linux.json |
 | `ctrl-4` | `view:statusbar` | ✅ | View › Statusbar check item and Ctrl+4; kept in the preferences file (src/ui.rs:1972-1977, 2478-2484; src/prefs.rs:85-91) | resources/default/keymaps/linux.json |
 | `ctrl-5` | `view:toolbox` | ✅ | View › Toolbox check item and Ctrl+5; kept in the preferences file (src/ui.rs:1972-1977, 2478-2484; src/prefs.rs:85-91) | resources/default/keymaps/linux.json |
@@ -337,8 +337,8 @@ StarUML 7.1.1 main menus, context menus and keymaps, from every `menus/*.json` a
 | View › Fit To Window | `view:fit-to-window` | `ctrl-9` | ✅ | Ctrl+9, centred on the bounding box (src/ui.rs:2464; src/canvas.rs:2331) | resources/default/menus/linux.json |
 | View › Show Grid | `view:show-grid` | `ctrl-g` | ✅ | Ctrl+G (src/ui.rs:2471) | resources/default/menus/linux.json |
 | View › Snap to Grid | `view:snap-to-grid` | `ctrl-shift-g` | ✅ | Ctrl+Shift+G, checked before Ctrl+G so it is not taken as Show Grid (src/ui.rs:2468) | resources/default/menus/linux.json |
-| View › Sidebar | `view:sidebar` | `ctrl-1` | ✅ | View › Sidebar check item and Ctrl+1; kept in the preferences file (src/ui.rs:1972-1977, 2478-2484; src/prefs.rs:85-91) | resources/default/menus/linux.json |
-| View › Navigator | `view:navigator` | `ctrl-2` | ✅ | View › Navigator check item and Ctrl+2; kept in the preferences file (src/ui.rs:1972-1977, 2478-2484; src/prefs.rs:85-91) | resources/default/menus/linux.json |
+| View › Sidebar | `view:sidebar` | `ctrl-1` | ✅ | View › Sidebar check item (its tooltip names the left panel) and Ctrl+1; it comes back at a usable size; kept in the preferences file (src/ui.rs:2755-2761, 3297-3302, 3815-3825; src/prefs.rs:100-101, 128-129) | resources/default/menus/linux.json |
+| View › Navigator | `view:navigator` | `ctrl-2` | ✅ | View › Navigator check item (its tooltip names the right panel) and Ctrl+2; it comes back at a usable size; kept in the preferences file (src/ui.rs:2755-2761, 3297-3302, 3815-3825; src/prefs.rs:100-101, 128-129) | resources/default/menus/linux.json |
 | View › Toolbar | `view:toolbar` | `ctrl-3` | ✅ | View › Toolbar check item and Ctrl+3; kept in the preferences file (src/ui.rs:1972-1977, 2478-2484; src/prefs.rs:85-91) | resources/default/menus/linux.json |
 | View › Statusbar | `view:statusbar` | `ctrl-4` | ✅ | View › Statusbar check item and Ctrl+4; kept in the preferences file (src/ui.rs:1972-1977, 2478-2484; src/prefs.rs:85-91) | resources/default/menus/linux.json |
 | View › Toolbox | `view:toolbox` | `ctrl-5` | ✅ | View › Toolbox check item and Ctrl+5; kept in the preferences file (src/ui.rs:1972-1977, 2478-2484; src/prefs.rs:85-91) | resources/default/menus/linux.json |

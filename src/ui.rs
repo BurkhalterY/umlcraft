@@ -26,8 +26,8 @@ pub const DOCS_URL: &str = "https://github.com/BurkhalterY/umlcraft#readme";
 pub const RELEASES_URL: &str = "https://github.com/BurkhalterY/umlcraft/releases";
 /// Help > Forum: UMLCraft has no forum, so its issues on GitHub (help:forum, default-commands.js:1164-1166).
 pub const FORUM_URL: &str = "https://github.com/BurkhalterY/umlcraft/issues";
-/// The grab handle a hidden sidebar or navigator leaves at the window edge (resizer.js:238-258).
-const GRIP_HIDDEN: f32 = 4.0;
+/// The width of the handle a hidden sidebar or navigator leaves at the window edge (resizer.js:238-258).
+const GRIP_HIDDEN: f32 = 8.0;
 
 static LIGHT_THEME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -2755,8 +2755,9 @@ impl App {
                 for (i, label) in PANELS.iter().enumerate() {
                     let mut on = *self.panel_flag(i);
                     let t = self.key_text(label, &format!("view:{}", label.to_lowercase()));
-                    if ui.checkbox(&mut on, t).clicked() {
-                        *self.panel_flag(i) = on;
+                    let r = ui.checkbox(&mut on, t).on_hover_text(PANEL_HINTS[i]);
+                    if r.clicked() {
+                        self.set_panel(i, on);
                     }
                 }
             });
@@ -3296,8 +3297,8 @@ impl App {
         // View > Sidebar, Navigator, Toolbar, Statusbar, Toolbox, Editors (keymaps/linux.json)
         for (i, key) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6].into_iter().enumerate() {
             if hit(sc(Modifiers::COMMAND, key)) {
-                let f = self.panel_flag(i);
-                *f = !*f;
+                let on = !*self.panel_flag(i);
+                self.set_panel(i, on);
             }
         }
         if hit(sc(Modifiers::COMMAND, Key::Num0)) {
@@ -3801,8 +3802,28 @@ impl App {
 
 /// View menu panels, in the order of their Ctrl+1…6 shortcuts.
 const PANELS: [&str; 6] = ["Sidebar", "Navigator", "Toolbar", "Statusbar", "Toolbox", "Editors"];
+/// What each of them is, as the menu's tooltips say.
+const PANEL_HINTS: [&str; 6] = [
+    "The left panel: Working Diagrams and the Toolbox",
+    "The right panel: the Model Explorer and the Editors",
+    "The column of buttons beside the right panel",
+    "The bar at the bottom of the window",
+    "The Toolbox, under Working Diagrams",
+    "The Editors, under the Model Explorer",
+];
 
 impl App {
+    /// Show or hide a View menu panel. The sidebar and navigator come back at their kept size, or
+    /// their default one when they were dragged too small to use.
+    pub fn set_panel(&mut self, i: usize, on: bool) {
+        if on && i < 2 && !*self.panel_flag(i) {
+            let id = if i == 0 { "sidebar" } else { "navigator" };
+            let s = self.restore_size(id);
+            self.panel_sizes.insert(id.to_string(), s);
+        }
+        *self.panel_flag(i) = on;
+    }
+
     fn panel_flag(&mut self, i: usize) -> &mut bool {
         match i {
             0 => &mut self.show_sidebar,
@@ -3961,6 +3982,23 @@ impl App {
         let area = ui.available_rect_before_wrap();
         let mut sidebar_rect = None;
         let mut navigator_rect = None;
+        // a hidden sidebar or navigator leaves a handle of its own at the window edge, to drag or
+        // click it back; it takes room, so it covers no button
+        let handle = |ui: &mut egui::Ui| {
+            let r = ui.max_rect();
+            let hot = ui.rect_contains_pointer(r);
+            let c = if hot { ACCENT() } else { DIM() };
+            let mid = r.center();
+            ui.painter().line_segment([mid - Vec2::new(0.0, 16.0), mid + Vec2::new(0.0, 16.0)], egui::Stroke::new(2.0, c));
+        };
+        let mut sidebar_handle = None;
+        let mut navigator_handle = None;
+        if !self.show_sidebar {
+            sidebar_handle = Some(Panel::left("sidebar-handle").exact_size(GRIP_HIDDEN).show_separator_line(false).frame(Frame::NONE.fill(LAYER0())).show(ui, handle).response.rect);
+        }
+        if !self.show_navigator {
+            navigator_handle = Some(Panel::right("navigator-handle").exact_size(GRIP_HIDDEN).show_separator_line(false).frame(Frame::NONE.fill(LAYER0())).show(ui, handle).response.rect);
+        }
         if self.show_sidebar {
             let w = self.panel_size("sidebar");
             let r = Panel::left("sidebar").exact_size(w).show_separator_line(false).frame(Frame::NONE.fill(LAYER0())).show(ui, |ui| {
@@ -4027,14 +4065,14 @@ impl App {
             side("sidebar", a.show_sidebar) + side("navigator", a.show_navigator) + if a.show_toolbar { TOOLBAR_WIDTH } else { 0.0 }
         };
         let max = (area.width() - others(self, "sidebar")).max(0.0);
-        let rect = sidebar_rect.unwrap_or(Rect::from_x_y_ranges(area.left()..=area.left() + GRIP_HIDDEN, area.y_range()));
+        let rect = sidebar_rect.or(sidebar_handle).unwrap_or(Rect::from_x_y_ranges(area.left()..=area.left() + GRIP_HIDDEN, area.y_range()));
         match self.splitter(ui, "sidebar", rect, Edge::Right, self.show_sidebar, 0.0, max, true) {
             Some(Split::Hide) => self.show_sidebar = false,
             Some(Split::Resize(_)) => self.show_sidebar = true,
             None => {}
         }
         let max = (area.width() - others(self, "navigator")).max(0.0);
-        let rect = navigator_rect.unwrap_or(Rect::from_x_y_ranges(area.right() - GRIP_HIDDEN..=area.right(), area.y_range()));
+        let rect = navigator_rect.or(navigator_handle).unwrap_or(Rect::from_x_y_ranges(area.right() - GRIP_HIDDEN..=area.right(), area.y_range()));
         match self.splitter(ui, "navigator", rect, Edge::Left, self.show_navigator, 0.0, max, true) {
             Some(Split::Hide) => self.show_navigator = false,
             Some(Split::Resize(_)) => self.show_navigator = true,
