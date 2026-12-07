@@ -123,6 +123,7 @@ pub const COMMANDS: &[Command] = &[
     c("diagram-layout:bottom-top", "Layout: Bottom to Top", ""),
     c("diagram-layout:left-right", "Layout: Left to Right", ""),
     c("diagram-layout:right-left", "Layout: Right to Left", ""),
+    c("merge-generalizations:merge", "Merge Generalizations", "Ctrl+Alt+S"),
     c("model:tag-editor", "Tag Editor...", "Ctrl+T"),
     c("view:quick-find", "Quick Find...", "Ctrl+P"),
     c("view:close-diagram", "Close Diagram", "F4"),
@@ -146,6 +147,7 @@ pub const COMMANDS: &[Command] = &[
     c("help:documentation", "Documentation", ""),
     c("help:forum", "Forum", ""),
     c("help:release-notes", "Release Notes", ""),
+    c("help:check-for-updates", "Check for Updates...", ""),
     c("help:about", "About UMLCraft", ""),
 ];
 
@@ -298,6 +300,7 @@ impl App {
             "diagram-layout:bottom-top" => self.layout_diagram(crate::layout::Dir::BottomTop),
             "diagram-layout:left-right" => self.layout_diagram(crate::layout::Dir::LeftRight),
             "diagram-layout:right-left" => self.layout_diagram(crate::layout::Dir::RightLeft),
+            "merge-generalizations:merge" => self.merge_generalizations(),
             "alignment:bring-to-front" => self.reorder(true),
             "model:tag-editor" => self.open_tag_editor(),
             "view:quick-find" => self.open_palette(Mode::Find),
@@ -328,6 +331,7 @@ impl App {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             "help:about" => self.about_open = true,
+            "help:check-for-updates" => self.check_for_updates(ctx, true),
             "uml:apply-profile.uml-standard" => self.apply_standard_profile(),
             "view:command-palette" => self.open_palette(Mode::Commands),
             "find:find" => self.open_find(),

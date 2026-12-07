@@ -1304,6 +1304,10 @@ impl App {
     /// Delete From Model, Move Up, Move Down, Select In Diagram (menus/linux.json "model-explorer"),
     /// then UMLCraft's own Open Diagram and Tag Editor.
     pub(crate) fn model_menu(&mut self, ui: &mut egui::Ui, e: Eid) {
+        if !self.repo.alive(e) {
+            ui.close();
+            return;
+        }
         let t = self.repo.ty(e).to_string();
         self.last_area = Area::Explorer;
         self.add_diagram_menu(ui, e);
@@ -1325,6 +1329,10 @@ impl App {
         if ui.add_enabled(t != "Project", self.key_button("Delete From Model", "edit:delete-from-model")).clicked() {
             self.change(|a| a.delete_models(&[e]));
             ui.close();
+        }
+        // Cut and Delete From Model removed the element: the rest of the menu asks about it
+        if !self.repo.alive(e) {
+            return;
         }
         ui.separator();
         self.move_items(ui);
@@ -1428,7 +1436,9 @@ impl App {
                 self.start_tree_rename();
             }
         }
-        if ui.ui_contains_pointer() && ui.input(|i| i.key_pressed(egui::Key::Delete)) && self.last_area == Area::Explorer && !text_field_focused(ui.ctx()) {
+        // (on macOS the Backspace key, which Mac keyboards label "delete")
+        let delete = ui.input(|i| i.key_pressed(egui::Key::Delete) || (cfg!(target_os = "macos") && i.key_pressed(egui::Key::Backspace) && !i.modifiers.command));
+        if ui.ui_contains_pointer() && delete && self.last_area == Area::Explorer && !text_field_focused(ui.ctx()) {
             if let Some(f) = self.focus.filter(|f| self.repo.ty(*f) != "Project" && !self.is_view(*f)) {
                 self.change(|a| a.delete_models(&[f]));
             }
@@ -2327,7 +2337,7 @@ impl App {
             // the panel buttons in the order their extensions load (diagram-thumbnails, markdown,
             // minimap, relationship-view: diagram-thumbnails/main.js:44-46, markdown/main.js:42-44,
             // minimap/main.js:35, relationship-view/main.js:34)
-            for (key, tip) in [("zoomIn", "Zoom In"), ("zoomOut", "Zoom Out"), ("fit", "Fit To Window"), ("grid", "Show Grid"), ("image", "Export Diagram as PNG"), ("thumbnails", "Diagram Thumbnails"), ("markdown", "Markdown Documentation"), ("minimap", "Minimap"), ("relationships", "Relationship View")] {
+            for (key, tip) in [("zoomIn", "Zoom In"), ("zoomOut", "Zoom Out"), ("fit", "Fit To Window"), ("grid", "Show Grid"), ("image", "Export Diagram as PNG"), ("thumbnails", "Diagram Thumbnails"), ("markdown", "Markdown Documentation"), ("minimap", "Minimap"), ("relationships", "Relationship View"), ("mergeGeneralizations", "Merge Generalizations")] {
                 let (r, resp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
                 // a panel's button stays selected while its panel shows (markdown/main.js:66-80,
                 // minimap/main.js:47, 60)
@@ -2352,6 +2362,7 @@ impl App {
                         "thumbnails" => self.show_thumbnails = !self.show_thumbnails,
                         "minimap" => self.show_minimap = !self.show_minimap,
                         "relationships" => self.show_relationships = !self.show_relationships,
+                        "mergeGeneralizations" => self.merge_generalizations(),
                         _ => self.export_current(&ui.ctx().clone(), crate::export::Format::Png),
                     }
                 }
@@ -2685,6 +2696,11 @@ impl App {
                         }
                     }
                 });
+                // StarUML's Merge Generalizations extension (merge.rs)
+                if ui.add(self.key_button("Merge Generalizations", "merge-generalizations:merge")).clicked() {
+                    self.merge_generalizations();
+                    ui.close();
+                }
             });
             ui.menu_button("View", |ui| {
                 if ui.add(self.key_button("Quick Find...", "view:quick-find")).clicked() {
@@ -2773,6 +2789,12 @@ impl App {
                 }
                 if ui.button("Release Notes...").clicked() {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(RELEASES_URL));
+                    ui.close();
+                }
+                // asks GitHub for a newer release (update.rs)
+                if ui.add_enabled(self.update_rx.is_none(), egui::Button::new("Check for Updates...")).clicked() {
+                    let ctx = ui.ctx().clone();
+                    self.check_for_updates(&ctx, true);
                     ui.close();
                 }
                 ui.separator();
@@ -3099,7 +3121,7 @@ impl App {
         let measure = EguiMeasure { ctx: ctx.clone() };
         let sc = |m: Modifiers, k: Key| KeyboardShortcut::new(m, k);
         let cs = Modifiers::COMMAND | Modifiers::SHIFT;
-        let hit = |s: KeyboardShortcut| !(typing && crate::keymap::is_edit_key(s.modifiers, s.logical_key)) && ctx.input_mut(|i| i.consume_shortcut(&s));
+        let hit = |s: KeyboardShortcut| !(typing && crate::keymap::is_edit_key(s.modifiers, s.logical_key)) && ctx.input_mut(|i| crate::keymap::consume(i, s.modifiers, s.logical_key, false));
         // the user's keymap.json wins over the built-in shortcuts
         self.user_shortcuts(ctx, typing);
         // Ctrl+Shift toggles first: a Ctrl shortcut also matches when Shift is held (Ctrl+N, Ctrl+A…)
@@ -3143,6 +3165,10 @@ impl App {
         }
         if hit(sc(Modifiers::COMMAND, Key::O)) {
             self.cmd_open(&measure);
+        }
+        // Ctrl+Alt+S (Merge Generalizations) first: Ctrl+S also matches when Alt is held
+        if hit(sc(Modifiers::COMMAND | Modifiers::ALT, Key::S)) {
+            self.merge_generalizations();
         }
         if hit(sc(cs, Key::S)) {
             self.save_as(&measure);
@@ -3409,6 +3435,7 @@ impl App {
     /// Whether a dialog is open (the Command Palette, which handles its own keys, aside).
     pub fn modal_open(&self) -> bool {
         self.about_open
+            || self.update_offer.is_some()
             || self.message.is_some()
             || self.list_picker.is_some()
             || !self.boxes.is_empty()
@@ -3461,6 +3488,7 @@ impl App {
                 }
             });
         }
+        self.update_ui(ctx);
         self.list_picker_ui(ctx);
         self.color_dialog_ui(ctx);
         self.list_editor_ui(ctx);
@@ -4043,7 +4071,7 @@ impl App {
 }
 
 /// The app icon as a texture, loaded once (packaging/icons).
-fn app_icon(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+pub(crate) fn app_icon(ctx: &egui::Context) -> Option<egui::TextureHandle> {
     let id = egui::Id::new("app-icon");
     if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
         return Some(t);

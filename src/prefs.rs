@@ -240,6 +240,7 @@ pub fn description(key: &str, label: &str, header: &str) -> String {
     let fixed = match key {
         "general.working-file" => "Load the latest working file automatically when app launch",
         "general.auto-backup" => "Backup working model automatically",
+        "checkUpdate.checkUpdateOnStart" => "Check for a newer version of UMLCraft when the app launches.",
         "theme.default" => "Default theme of UI.",
         "view.font" => "Default font face of view elements.",
         "view.fontSize" => "Default font size of view elements.",
@@ -281,6 +282,7 @@ pub fn items() -> Vec<(&'static str, &'static str, &'static str, Kind, Value)> {
         ("General", "", "General", Kind::Header, Value::Null),
         ("General", "general.working-file", "Auto load working file", Kind::Check, json!(false)),
         ("General", "general.auto-backup", "Auto backup", Kind::Check, json!(true)),
+        ("General", "checkUpdate.checkUpdateOnStart", "Check Updates on Start", Kind::Check, json!(true)),
         ("General", "theme.default", "Default Theme", Kind::Theme, json!("dark")),
         ("General", "", "View", Kind::Header, Value::Null),
         ("General", "view.font", "Font Face", Kind::Font, json!("Arial")),
@@ -751,13 +753,15 @@ impl App {
         self.prefs.path.as_ref().and_then(|p| p.parent()).map(|d| d.join("__backup.mdj"))
     }
 
-    /// Write the backup when it is due and the preference is on, and remember where it is.
+    /// Write the backup when it is due, the preference is on and the project has unsaved changes,
+    /// and remember where it is. The original writes it even with nothing unsaved, which makes a
+    /// stale copy of a saved file come back after a crash; UMLCraft does not.
     pub fn auto_backup(&mut self, now: std::time::Instant) {
         if now.duration_since(self.last_backup) < BACKUP_EVERY {
             return;
         }
         self.last_backup = now;
-        if !self.pref("general.auto-backup").as_bool().unwrap_or(true) {
+        if !self.modified || !self.pref("general.auto-backup").as_bool().unwrap_or(true) {
             return;
         }
         let Some(p) = self.backup_path() else { return };

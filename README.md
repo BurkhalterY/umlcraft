@@ -136,6 +136,7 @@ UMLCraft keeps a project as the very JSON objects the file contains, so it under
 | `src/model.rs`, `src/meta.rs` | The project and the `.mdj` element kinds, fields and defaults, and the attributes the Properties editor shows for each kind |
 | `src/views.rs`, `src/render.rs`, `src/export.rs` | Laying out and drawing boxes, labels and lines, on screen and into PNG, JPEG and SVG |
 | `src/layout.rs`, `src/generate.rs` | Format › Layout (the layered automatic layout) and Tools › Diagram Generator |
+| `src/merge.rs` | Tools › Merge Generalizations: the generalizations into a class merged into one rectilinear tree (StarUML's separate extension of that name) |
 | `src/mermaid.rs`, `src/mermaid_kinds.rs`, `src/mermaid_sequence.rs` | Tools › Generate Diagram by Mermaid: class, sequence, state, ER, requirement and mind map diagrams and flowcharts from Mermaid code |
 | `src/sequence.rs`, `src/communication.rs`, `src/timing.rs`, `src/overview.rs`, `src/flowchart.rs`, `src/notations.rs`, `src/erd.rs`, `src/c4.rs`, `src/wireframe.rs`, `src/aws.rs`, `src/azure.rs`, `src/gcp.rs` | Sequence, communication and timing diagrams, interaction overview diagrams, flowcharts, data flow diagrams and mind maps, ER diagrams, C4 diagrams, wireframes and AWS, Azure and GCP architecture diagrams: their views, layout and drawing |
 | `src/cloud.rs` | What the cloud architecture diagrams share: their boxes, the icons read from the Cloud Icon Folder preference (or placeholders), and the Icon Picker |
@@ -164,6 +165,8 @@ UMLCraft keeps a project as the very JSON objects the file contains, so it under
 | `src/splitter.rs` | Panel splitters: drag a panel's edge to resize it, or below 10 px to hide it |
 | `src/main.rs`, `src/cli.rs`, `src/selector.rs` | Start-up, the window, and the command line (`umlcraft ejs`, `image`, `pdf`, `html`, `exec`, `--help`) with the element selector language |
 | `src/window.rs`, `src/fonts.rs` | The application shell (one window per project, start-up order, splash screen, macOS title bar, close prompt) and the diagram font faces (system and user fonts, CJK fallbacks) |
+| `src/update.rs` | The update check at launch and from Help › Check for Updates: GitHub's releases, and the "Update available" prompt |
+| `src/macos.rs` | The files the macOS Finder asks UMLCraft to open (an Apple Event, not command-line arguments) |
 | `src/app.rs`, `src/ui.rs`, `src/icons.rs`, `src/prefs.rs`, `src/tags.rs`, `src/palette.rs`, `src/find.rs`, `src/validate.rs` | Project state, undo, open and save, and the panels, menus and icons |
 | `src/staruml_v1.rs` | File › Import › StarUML 1 File: reading old `.uml` projects into the current model |
 | `src/tests.rs` | Round-trips of StarUML files, editing, saving and keyboard shortcuts |

@@ -292,6 +292,13 @@ pub struct App {
     /// With a window: validation after open and save runs on a thread of its own, which wakes this
     /// context when done (the main process's `validate`, application.js:316-320).
     pub validate_in_background: Option<egui::Context>,
+    /// With a window: whether to check for a newer release at launch (update.rs).
+    pub check_updates_on_start: bool,
+    /// The update check running on a thread, and whether the menu asked for it (then "no update"
+    /// and failures are reported too).
+    pub update_rx: Option<(std::sync::mpsc::Receiver<crate::update::Outcome>, bool)>,
+    /// A newer release, offered by the "Update available" prompt.
+    pub update_offer: Option<crate::update::Release>,
     /// The results of the validation running in the background.
     pub validation_rx: Option<std::sync::mpsc::Receiver<Vec<crate::validate::Problem>>>,
     pub show_validation: bool,
@@ -439,6 +446,9 @@ impl App {
             problems: vec![],
             validated: false,
             validate_in_background: None,
+            check_updates_on_start: false,
+            update_rx: None,
+            update_offer: None,
             validation_rx: None,
             show_validation: false,
             panel_sizes: Default::default(),

@@ -28,6 +28,15 @@ pub fn diagram_family(style: u8) -> FontFamily {
     })
 }
 
+/// A wheel event's delta in points: a line is 40 points, egui's own step on desktops.
+pub fn wheel_points(unit: egui::MouseWheelUnit, delta: Vec2, page: f32) -> Vec2 {
+    match unit {
+        egui::MouseWheelUnit::Point => delta,
+        egui::MouseWheelUnit::Line => delta * 40.0,
+        egui::MouseWheelUnit::Page => delta * page,
+    }
+}
+
 /// Measures diagram text with the Arial-compatible fonts at 13px.
 pub struct EguiMeasure {
     pub ctx: egui::Context,
@@ -84,6 +93,32 @@ impl ScreenCanvas<'_> {
         let ctx = self.painter.ctx();
         crate::fonts::need_glyphs(ctx, t);
         FontId::new((size * self.zoom) as f32, crate::fonts::family(ctx, &self.face, style))
+    }
+}
+
+impl ScreenCanvas<'_> {
+    /// Text in a face that has no italic, slanted by 12° as a browser draws it (the original draws
+    /// in Chromium): the text is laid out upright, turned into its mesh, and sheared about its
+    /// middle line, so its box stays where the upright text would be.
+    fn slanted_text(&self, pos: Pos2, a: Align2, t: &str, font: FontId, color: Color32) -> Rect {
+        let galley = self.painter.layout_no_wrap(t.to_string(), font, color);
+        let rect = a.anchor_size(pos, galley.size());
+        let ctx = self.painter.ctx();
+        let shape = egui::epaint::TextShape::new(rect.min, galley, color);
+        let mut tess = egui::epaint::Tessellator::new(ctx.pixels_per_point(), Default::default(), ctx.fonts(|f| f.font_image_size()), vec![]);
+        let mut mesh = egui::Mesh::default();
+        tess.tessellate_text(&shape, &mut mesh);
+        slant(&mut mesh, rect.center().y);
+        self.painter.add(egui::Shape::mesh(mesh));
+        rect
+    }
+}
+
+/// Shear a mesh to the right above `mid_y` and to the left below it, by tan 12°.
+pub fn slant(mesh: &mut egui::Mesh, mid_y: f32) {
+    const SKEW: f32 = 0.2126;
+    for v in &mut mesh.vertices {
+        v.pos.x += (mid_y - v.pos.y) * SKEW;
     }
 }
 
@@ -159,7 +194,11 @@ impl Canvas for ScreenCanvas<'_> {
             _ => (b.x + b.w / 2.0, Align2::CENTER_CENTER),
         };
         let pos = self.pos(P { x, y: b.y + b.h / 2.0 });
-        let rect = self.painter.text(pos, a, t, font, c32(color));
+        let rect = if style & 2 != 0 && crate::fonts::synthetic_italic(&font.family) {
+            self.slanted_text(pos, a, t, font, c32(color))
+        } else {
+            self.painter.text(pos, a, t, font, c32(color))
+        };
         if underline {
             let y = rect.bottom() - 1.0;
             self.painter.line_segment([Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)], Stroke::new(1.0, c32(color)));
@@ -870,7 +909,20 @@ impl App {
 
     // ------------------------------------------------------------------ input
     fn handle_input(&mut self, ui: &mut egui::Ui, resp: &egui::Response, rect: Rect, d: Eid) {
-        let (pointer, mods, scroll_delta, wants_kb) = ui.input(|i| (i.pointer.clone(), i.modifiers, i.smooth_scroll_delta, i.focused.then_some(()).is_some()));
+        let (pointer, mods, wants_kb) = ui.input(|i| (i.pointer.clone(), i.modifiers, i.focused.then_some(()).is_some()));
+        // the wheel events as they came, with their own modifiers: egui turns Shift+wheel into a
+        // sideways delta and Ctrl/Cmd+wheel into a zoom factor, and smooths both over frames, while
+        // the original handles each event (diagram-editor.js:2273-2287)
+        let wheel: Vec<(Vec2, egui::Modifiers)> = ui.input(|i| {
+            i.raw
+                .events
+                .iter()
+                .filter_map(|e| match e {
+                    egui::Event::MouseWheel { unit, delta, modifiers, .. } => Some((wheel_points(*unit, *delta, i.viewport_rect().height()), *modifiers)),
+                    _ => None,
+                })
+                .collect()
+        });
         let _ = wants_kb;
         let origin = rect.min;
         let latest = pointer.latest_pos();
@@ -906,11 +958,15 @@ impl App {
         }
 
         if resp.hovered() {
-            if mods.command && scroll_delta.y != 0.0 {
-                let z = self.zoom + if scroll_delta.y > 0.0 { 0.1 } else { -0.1 };
-                self.set_zoom(z);
-            } else if scroll_delta != Vec2::ZERO {
-                self.wheel_scroll(scroll_delta, mods.shift);
+            for (delta, m) in wheel {
+                if m.command {
+                    if delta.y != 0.0 {
+                        let z = self.zoom + if delta.y > 0.0 { 0.1 } else { -0.1 };
+                        self.set_zoom(z);
+                    }
+                } else if delta != Vec2::ZERO {
+                    self.wheel_scroll(delta, m.shift);
+                }
             }
         }
 
@@ -1086,8 +1142,10 @@ impl App {
     /// A wheel or trackpad scroll: the delta moves the diagram's origin as it is, in diagram units,
     /// so at 200 % a notch travels twice as far on screen; Shift sends the vertical delta to X
     /// (diagram-editor.js:2270-2287, 2392-2394).
+    /// Scroll by a wheel event: with Shift and no sideways delta (macOS already turns Shift+wheel
+    /// into one), the vertical delta goes to X (diagram-editor.js:2281-2287).
     pub fn wheel_scroll(&mut self, delta: Vec2, shift: bool) {
-        let (dx, dy) = if shift { (-delta.y, 0.0) } else { (-delta.x, -delta.y) };
+        let (dx, dy) = if shift && delta.x == 0.0 { (-delta.y, 0.0) } else { (-delta.x, -delta.y) };
         self.scroll.x = (self.scroll.x + dx as f64).max(0.0);
         self.scroll.y = (self.scroll.y + dy as f64).max(0.0);
     }
@@ -2567,7 +2625,7 @@ impl App {
                                 Some(ItemKey::AddOperation)
                             } else if i.consume_key(Modifiers::COMMAND, Key::Enter) {
                                 Some(ItemKey::Add)
-                            } else if item && i.consume_key(Modifiers::COMMAND, Key::Delete) {
+                            } else if item && crate::keymap::consume(i, Modifiers::COMMAND, Key::Delete, false) {
                                 Some(ItemKey::Delete)
                             } else if item && i.consume_key(Modifiers::COMMAND, Key::ArrowUp) {
                                 Some(ItemKey::Move(true))
@@ -2626,8 +2684,11 @@ impl App {
                         match c {
                             Comp::Button { label, hint, act: a } => {
                                 let b = ui.add(egui::Button::new(small(label)).fill(Color32::from_rgb(0xee, 0xee, 0xee)).small()).on_hover_text(hint.as_str());
-                                // taken on press: the text field loses focus (and the edit closes) before a release
-                                if b.is_pointer_button_down_on() {
+                                // taken on press: the text field loses focus (and the edit closes) before a
+                                // release. Only on the frame of the press: the edit that opens next (on the
+                                // new box) has its buttons at the same ids, and a held button would run
+                                // again on every frame
+                                if b.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) {
                                     act = Some(*a);
                                 }
                             }

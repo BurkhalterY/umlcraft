@@ -20,6 +20,37 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// PDFKit standard fonts last (font-manager.js:146-202, resources/fonts/*/font.json).
 pub const FACES: [&str; 12] = ["Gloria Hallelujah", "Inter", "Lato", "Arial", "Times New Roman", "Courier New", "Roboto", "Source Code Pro", "Source Sans Pro", "Helvetica", "Times", "Courier"];
 
+/// True when a font file's face is italic or oblique.
+pub fn is_italic(bytes: &[u8], index: u32) -> bool {
+    ttf_parser::Face::parse(bytes, index).map(|f| f.is_italic() || f.is_oblique()).unwrap_or(false)
+}
+
+/// The egui families drawn upright by their font, though they stand for an italic style: the
+/// screen slants their text, as a browser does for a face without an italic (the original draws in
+/// Chromium).
+fn synthetic() -> &'static Mutex<std::collections::HashSet<String>> {
+    static S: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+/// Mark an italic family as drawn by an upright font (or not).
+pub fn set_synthetic_italic(family: &str, on: bool) {
+    let mut s = synthetic().lock().unwrap_or_else(|e| e.into_inner());
+    if on {
+        s.insert(family.to_string());
+    } else {
+        s.remove(family);
+    }
+}
+
+/// True when the screen must slant the text of this family itself.
+pub fn synthetic_italic(family: &FontFamily) -> bool {
+    match family {
+        FontFamily::Name(n) => synthetic().lock().unwrap_or_else(|e| e.into_inner()).contains(n.as_ref()),
+        _ => false,
+    }
+}
+
 /// A user font: a `font.json` entry of a folder in `<config>/fonts` (font-manager.js:52-66, 146-161).
 #[derive(Clone, Debug, PartialEq)]
 pub struct UserFont {
@@ -233,6 +264,7 @@ fn load_face(defs: &mut FontDefinitions, key: &str) -> bool {
     for style in 0..4u8 {
         let base = defs.families.get(&crate::canvas::diagram_family(style)).cloned().unwrap_or_default();
         let mut chain = vec![];
+        let mut upright = false;
         if let Some((path, index)) = face_file(key, style) {
             let data_name = format!("file:{}#{index}", path.display());
             if !defs.font_data.contains_key(&data_name) {
@@ -242,11 +274,14 @@ fn load_face(defs: &mut FontDefinitions, key: &str) -> bool {
                     defs.font_data.insert(data_name.clone(), Arc::new(fd));
                 }
             }
-            if defs.font_data.contains_key(&data_name) {
+            if let Some(fd) = defs.font_data.get(&data_name) {
+                // a family without an italic gives its upright face for an italic style
+                upright = style & 2 != 0 && !is_italic(&fd.font, fd.index);
                 chain.push(data_name);
                 any = true;
             }
         }
+        set_synthetic_italic(&family_name(key, style), upright);
         let first = chain.first().cloned();
         chain.extend(base.into_iter().filter(|n| Some(n) != first.as_ref()));
         defs.families.insert(FontFamily::Name(family_name(key, style).into()), chain);

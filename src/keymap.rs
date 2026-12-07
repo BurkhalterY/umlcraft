@@ -148,6 +148,35 @@ pub fn stroke_label((m, k): Stroke, mac: bool) -> String {
     parts.join("+")
 }
 
+/// True when a key event is a shortcut's key. The logical key first (the character the layout
+/// gives, so Ctrl+Z is Z on an AZERTY keyboard too). A digit is also its physical key when the key
+/// gives a symbol there: Shift+1 gives "!", and an AZERTY 4 key gives "'". On macOS the Delete of a
+/// shortcut is also the Backspace key, the one Mac keyboards label "delete" (keymap-manager.js:183-185).
+pub fn key_matches(key: Key, physical: Option<Key>, want: Key, mac: bool) -> bool {
+    if key == want || (mac && want == Key::Delete && key == Key::Backspace) {
+        return true;
+    }
+    let digit = |k: Key| matches!(k, Key::Num0 | Key::Num1 | Key::Num2 | Key::Num3 | Key::Num4 | Key::Num5 | Key::Num6 | Key::Num7 | Key::Num8 | Key::Num9);
+    let letter = |k: Key| k.name().len() == 1 && k.name().chars().all(|c| c.is_ascii_alphabetic());
+    digit(want) && physical == Some(want) && !digit(key) && !letter(key)
+}
+
+/// Take a key press of this shortcut from the input: its key as `key_matches` says, its modifiers
+/// as egui matches them (Ctrl is Cmd on macOS; extra Shift and Alt are allowed, or none when
+/// `exact`). True when there was one.
+pub fn consume(i: &mut egui::InputState, m: Modifiers, k: Key, exact: bool) -> bool {
+    let mac = cfg!(target_os = "macos");
+    let mut hit = false;
+    i.events.retain(|e| match e {
+        egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } if !hit && key_matches(*key, *physical_key, k, mac) && if exact { modifiers.matches_exact(m) } else { modifiers.matches_logically(m) } => {
+            hit = true;
+            false
+        }
+        _ => true,
+    });
+    hit
+}
+
 /// The keys a text field keeps for itself: Ctrl+C, X, V, Z, Y and A, Delete and Backspace,
 /// whatever else is held (keymap-manager.js:305-316). Ctrl is the command key.
 pub fn is_edit_key(m: Modifiers, k: Key) -> bool {
@@ -218,11 +247,7 @@ impl App {
             if typing && is_edit_key(mods, key) {
                 continue;
             }
-            let hit = ctx.input_mut(|i| {
-                let n = i.events.len();
-                i.events.retain(|e| !matches!(e, egui::Event::Key { key: k, pressed: true, modifiers, .. } if *k == key && modifiers.matches_exact(mods)));
-                n != i.events.len()
-            });
+            let hit = ctx.input_mut(|i| consume(i, mods, key, true));
             if hit {
                 self.run_command(ctx, &cmd);
             }

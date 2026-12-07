@@ -885,6 +885,15 @@ pub fn draw(p: &Painter, rect: Rect, key: &str) {
             rect_at(9.5, 10.0, 5.0, 4.0, W);
             line(&[(4.0, 6.0), (4.0, 12.0), (9.5, 12.0)], W);
         }
+        // Merge Generalizations: a super-class over two sub-classes, joined into one hollow arrow
+        "mergeGeneralizations" => {
+            rect_at(5.0, 1.5, 6.0, 3.5, W);
+            rect_at(1.0, 11.5, 5.0, 3.5, W);
+            rect_at(10.0, 11.5, 5.0, 3.5, W);
+            line(&[(8.0, 5.0), (10.0, 7.5), (6.0, 7.5), (8.0, 5.0)], W);
+            line(&[(8.0, 7.5), (8.0, 9.5)], W);
+            line(&[(3.5, 11.5), (3.5, 9.5), (12.5, 9.5), (12.5, 11.5)], W);
+        }
         _ => rect_at(3.0, 3.0, 10.0, 10.0, W),
     }
 }

@@ -31,7 +31,9 @@ mod fragment;
 mod generate;
 mod html;
 mod layout;
+mod macos;
 mod markdown;
+mod merge;
 mod mermaid;
 mod mermaid_kinds;
 mod mermaid_sequence;
@@ -68,6 +70,7 @@ mod templates;
 mod thumbs;
 mod timing;
 mod ui;
+mod update;
 mod validate;
 mod views;
 mod window;
@@ -85,6 +88,20 @@ const DIAGRAM_FONT: &str = "Arial";
 
 fn first_existing(paths: &[&str]) -> Option<Vec<u8>> {
     paths.iter().find_map(|p| std::fs::read(p).ok())
+}
+
+/// The first of these files for a style: for an italic one, the first that is italic (fontconfig
+/// answers an italic request with an upright face when there is none), else the first that exists,
+/// with true to say it is upright.
+fn pick_face(paths: &[&str], italic: bool) -> Option<(Vec<u8>, bool)> {
+    let mut upright = None;
+    for b in paths.iter().filter_map(|p| std::fs::read(p).ok()) {
+        if !italic || fonts::is_italic(&b, 0) {
+            return Some((b, false));
+        }
+        upright.get_or_insert(b);
+    }
+    upright.map(|b| (b, true))
 }
 
 /// Diagram text uses an Arial-compatible face (the original's default font is Arial 13);
@@ -123,9 +140,12 @@ pub(crate) fn setup_fonts(ctx: &egui::Context) {
     for (name, paths) in faces {
         let refs: Vec<&str> = paths.iter().map(|s| s.as_str()).collect();
         let mut chain = vec![];
-        if let Some(bytes) = first_existing(&refs) {
+        let italic = name.ends_with("-i") || name.ends_with("-bi");
+        if let Some((bytes, upright)) = pick_face(&refs, italic) {
             fonts.font_data.insert(name.to_string(), Arc::new(FontData::from_owned(bytes)));
             chain.push(name.to_string());
+            // no italic face anywhere: the screen slants the upright one (fonts.rs)
+            fonts::set_synthetic_italic(name, upright);
         }
         chain.extend(fallback.iter().cloned());
         fonts.families.insert(FontFamily::Name(name.into()), chain);
@@ -244,12 +264,15 @@ fn main() -> eframe::Result {
     }
     let viewport = window::title_bar_options(viewport);
     let options = eframe::NativeOptions { viewport, ..Default::default() };
+    // the files the Finder opens come as an Apple Event, not as arguments (macos.rs)
+    macos::install();
     let result = eframe::run_native(
         "UMLCraft",
         options,
         Box::new(move |cc| {
             setup_fonts(&cc.egui_ctx);
             setup_style(&cc.egui_ctx);
+            macos::set_context(&cc.egui_ctx);
             let shot = screenshot.is_some();
             let mut a = app::App::new(screenshot);
             // screenshots start from the defaults, so they do not depend on this machine's settings
@@ -265,6 +288,7 @@ fn main() -> eframe::Result {
                     }
                 }
                 a.validate_in_background = Some(cc.egui_ctx.clone());
+                a.check_updates_on_start = true;
             }
             // a screenshot opens its file at once; a window shows its splash screen first
             if shot {

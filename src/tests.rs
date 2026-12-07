@@ -1876,6 +1876,25 @@ fn auto_backup_and_recovery() {
     let mut c = App::new(None);
     c.prefs = crate::prefs::Prefs::load(Some(dir.join("preferences.json")));
     assert!(!c.recover_backup());
+    // a file given at launch opens from disk, and the backup waits for a launch without a file
+    a.auto_backup(t0 + crate::prefs::BACKUP_EVERY * 3);
+    assert!(dir.join("__backup.mdj").exists());
+    let mut d = App::new(None);
+    d.prefs = crate::prefs::Prefs::load(Some(dir.join("preferences.json")));
+    d.start(crate::window::Startup::from_args(&["examples/library.mdj".into()]));
+    assert!(d.filename.is_some() && !d.modified, "the file on disk, not the backup");
+    assert_eq!(d.repo.all_of("UMLClass").len(), crate::model::Repo::parse(&std::fs::read_to_string("examples/library.mdj").unwrap()).unwrap().all_of("UMLClass").len());
+    assert!(dir.join("__backup.mdj").exists(), "the backup is kept");
+    let mut e = App::new(None);
+    e.prefs = crate::prefs::Prefs::load(Some(dir.join("preferences.json")));
+    e.start(crate::window::Startup::from_args(&[]));
+    assert!(e.modified && e.filename.is_none(), "and recovered at a launch without a file");
+    // nothing unsaved: no backup
+    let mut f = App::new(None);
+    f.prefs = crate::prefs::Prefs::load(Some(dir.join("preferences.json")));
+    let t1 = f.last_backup;
+    f.auto_backup(t1 + crate::prefs::BACKUP_EVERY);
+    assert!(!f.modified && !dir.join("__backup.mdj").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -4677,6 +4696,11 @@ fn the_wheel_moves_the_origin_in_diagram_units() {
     assert_eq!((a.scroll.x, a.scroll.y), (100.0, 140.0), "not divided by the zoom");
     a.wheel_scroll(egui::vec2(0.0, -30.0), true);
     assert_eq!((a.scroll.x, a.scroll.y), (130.0, 140.0), "Shift scrolls sideways");
+    a.wheel_scroll(egui::vec2(-20.0, 0.0), true);
+    assert_eq!((a.scroll.x, a.scroll.y), (150.0, 140.0), "a sideways delta with Shift (macOS) is kept as it is");
+    a.wheel_scroll(egui::vec2(-10.0, 0.0), false);
+    assert_eq!((a.scroll.x, a.scroll.y), (160.0, 140.0), "a trackpad scrolls sideways");
+    assert_eq!(crate::canvas::wheel_points(egui::MouseWheelUnit::Line, egui::vec2(0.0, -1.0), 600.0), egui::vec2(0.0, -40.0));
     a.wheel_scroll(egui::vec2(500.0, 500.0), false);
     assert_eq!((a.scroll.x, a.scroll.y), (0.0, 0.0), "never past the origin");
 }
@@ -9028,6 +9052,19 @@ fn window_startup_arguments() {
     assert_eq!(s.file.as_deref(), Some(std::path::Path::new("examples/library.mdj")));
     assert_eq!(s.diagram.as_deref(), Some("Main"));
     assert!(!s.load_working && !s.skip_backup);
+    // the Finder's files (an Apple Event on macOS): the first is the start-up file, the others
+    // open after it; a file given on the command line comes first
+    let mut s = Startup::from_args(&[]);
+    let rest = s.take_opened(vec!["a.mdj".into(), "b.mdj".into()]);
+    assert_eq!(s.file.as_deref(), Some(std::path::Path::new("a.mdj")));
+    assert_eq!(rest, vec![std::path::PathBuf::from("b.mdj")]);
+    assert!(!s.load_working, "no working file when the Finder gave one");
+    let mut s = Startup::from_args(&[lib.clone()]);
+    assert_eq!(s.take_opened(vec!["a.mdj".into()]).len(), 1);
+    assert_eq!(s.file.as_deref(), Some(std::path::Path::new("examples/library.mdj")));
+    crate::macos::push(vec!["c.mdj".into()]);
+    assert_eq!(crate::macos::take(), vec![std::path::PathBuf::from("c.mdj")]);
+    assert!(crate::macos::take().is_empty());
     // a window opened by another skips the backup and the working file (application.js:246-258)
     let s = Startup::from_args(&["--new-window".into(), "--template".into(), "UML Conventional".into()]);
     assert!(s.skip_backup && !s.load_working);
@@ -9608,4 +9645,184 @@ fn a_compartment_item_may_stop_inheriting_its_box_style() {
     a.info = crate::views::layout_diagram(&mut a.repo, &ms, d);
     assert_eq!(crate::views::view_font(&a.repo, row).1, 13.0);
     assert_eq!(a.repo.f(row, "height"), 13.0);
+}
+
+/// The middle of the first painted text that reads `text`.
+fn text_pos(shapes: &[egui::epaint::ClippedShape], text: &str) -> Option<egui::Pos2> {
+    fn find(s: &egui::Shape, text: &str) -> Option<egui::Pos2> {
+        match s {
+            egui::Shape::Text(t) if t.galley.text() == text => Some(t.pos + t.galley.rect.center().to_vec2()),
+            egui::Shape::Vec(v) => v.iter().find_map(|s| find(s, text)),
+            _ => None,
+        }
+    }
+    shapes.iter().find_map(|c| find(&c.shape, text))
+}
+
+#[test]
+fn delete_from_model_in_the_explorer_menu() {
+    // the menu went on asking about the element it had just deleted, and the app crashed
+    let mut a = App::new(None);
+    a.open_path("examples/library.mdj".into());
+    let m = a.repo.all_of("UMLClass").into_iter().find(|c| a.repo.name(*c) == "Loan").unwrap();
+    let ctx = egui::Context::default();
+    crate::setup_fonts(&ctx);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 800.0));
+    let mut frame = |a: &mut App, events: Vec<egui::Event>| {
+        let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), events, ..Default::default() }, |ui| a.model_menu(ui, m));
+        out.textures_delta.clear();
+        out.shapes
+    };
+    let shapes = frame(&mut a, vec![]);
+    let p = text_pos(&shapes, "Delete From Model").expect("the menu item");
+    let button = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    frame(&mut a, vec![egui::Event::PointerMoved(p)]);
+    frame(&mut a, vec![button(true)]);
+    frame(&mut a, vec![button(false)]);
+    assert!(!a.repo.alive(m));
+    frame(&mut a, vec![]);
+}
+
+#[test]
+fn italic_without_an_italic_face() {
+    // a face without an italic is slanted on the screen, as a browser does
+    let mut m = egui::Mesh::default();
+    m.colored_vertex(egui::pos2(10.0, 0.0), egui::Color32::BLACK);
+    m.colored_vertex(egui::pos2(10.0, 20.0), egui::Color32::BLACK);
+    crate::canvas::slant(&mut m, 10.0);
+    assert!(m.vertices[0].pos.x > 10.0 && m.vertices[1].pos.x < 10.0, "the top leans right");
+    assert!((m.vertices[0].pos.x - 10.0 - (10.0 - m.vertices[1].pos.x)).abs() < 1e-4, "about the middle line");
+    // which faces need it: the italic of a family is checked, not trusted
+    let upright = std::fs::read("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf");
+    let italic = std::fs::read("/usr/share/fonts/truetype/liberation/LiberationSans-Italic.ttf");
+    if let (Ok(u), Ok(i)) = (upright, italic) {
+        assert!(!crate::fonts::is_italic(&u, 0) && crate::fonts::is_italic(&i, 0));
+    }
+    let fam = egui::FontFamily::Name("test-face-i".into());
+    crate::fonts::set_synthetic_italic("test-face-i", true);
+    assert!(crate::fonts::synthetic_italic(&fam));
+    crate::fonts::set_synthetic_italic("test-face-i", false);
+    assert!(!crate::fonts::synthetic_italic(&fam));
+}
+
+#[test]
+fn shortcut_keys_across_layouts_and_platforms() {
+    use crate::keymap::key_matches;
+    use egui::{Key, Modifiers};
+    // Shift+1 gives "!", an AZERTY 4 key "'": the digit is the physical key
+    assert!(key_matches(Key::Exclamationmark, Some(Key::Num1), Key::Num1, false));
+    assert!(key_matches(Key::Quote, Some(Key::Num4), Key::Num4, false));
+    // a letter is the layout's: Ctrl+A on AZERTY (the QWERTY Q key) is not Ctrl+Q
+    assert!(!key_matches(Key::A, Some(Key::Q), Key::Q, false));
+    assert!(key_matches(Key::A, Some(Key::Q), Key::A, false));
+    // the Mac "delete" key is Backspace
+    assert!(key_matches(Key::Backspace, Some(Key::Backspace), Key::Delete, true));
+    assert!(!key_matches(Key::Backspace, Some(Key::Backspace), Key::Delete, false));
+
+    let ctx = egui::Context::default();
+    crate::setup_fonts(&ctx);
+    let mut a = App::new(None);
+    let v = a.change(|a| a.create_node("UMLClass", rect(40.0, 40.0, 100.0, 60.0))).unwrap();
+    a.select(vec![v]);
+    let mut press = |a: &mut App, key: Key, physical_key: Option<Key>, modifiers: Modifiers| {
+        let ev = egui::Event::Key { key, physical_key, pressed: true, repeat: false, modifiers };
+        let mut out = ctx.run_ui(egui::RawInput { events: vec![ev], ..Default::default() }, |ui| a.shortcuts(ui.ctx()));
+        out.textures_delta.clear();
+    };
+    // Ctrl+Shift+1 (Stereotype Display: Label), as the keyboard reports it
+    press(&mut a, Key::Exclamationmark, Some(Key::Num1), Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(a.repo.str(v, "stereotypeDisplay"), crate::style::STEREOTYPE_DISPLAYS[1].0);
+    // Ctrl+4 on AZERTY toggles the status bar
+    let bar = a.show_statusbar;
+    press(&mut a, Key::Quote, Some(Key::Num4), Modifiers::COMMAND);
+    assert_eq!(a.show_statusbar, !bar);
+    // Cmd on macOS (egui sets both mac_cmd and command)
+    let grid = a.show_grid;
+    press(&mut a, Key::G, Some(Key::G), Modifiers::MAC_CMD | Modifiers::COMMAND);
+    assert_eq!(a.show_grid, !grid);
+}
+
+#[test]
+fn merge_generalizations() {
+    use egui::{Key, Modifiers};
+    let mut a = App::new(None);
+    let sup = a.change(|a| a.create_node("UMLClass", rect(200.0, 40.0, 100.0, 60.0))).unwrap();
+    let s1 = a.change(|a| a.create_node("UMLClass", rect(40.0, 200.0, 100.0, 60.0))).unwrap();
+    let s2 = a.change(|a| a.create_node("UMLClass", rect(360.0, 190.0, 100.0, 60.0))).unwrap();
+    let g = tool("UMLGeneralization", AssocInit::Plain);
+    let e1 = a.change(|a| a.create_edge(&g, s1, sup)).unwrap();
+    let e2 = a.change(|a| a.create_edge(&g, s2, sup)).unwrap();
+    // nothing selected, or a box nothing generalizes to: a toast, no change
+    a.selection.clear();
+    a.merge_generalizations();
+    a.select(vec![s1]);
+    let n = a.undo.len();
+    a.merge_generalizations();
+    assert_eq!(a.undo.len(), n);
+    assert_eq!(a.toasts.len(), 2);
+    // Ctrl+Alt+S on the super-class: each line rises from its sub-class to a bus halfway between
+    // the highest sub-class top (190) and the super-class bottom (100), then to its middle (250)
+    a.select(vec![sup]);
+    let ctx = egui::Context::default();
+    let ev = egui::Event::Key { key: Key::S, physical_key: Some(Key::S), pressed: true, repeat: false, modifiers: Modifiers::COMMAND | Modifiers::ALT };
+    let mut out = ctx.run_ui(egui::RawInput { events: vec![ev], ..Default::default() }, |ui| a.shortcuts(ui.ctx()));
+    out.textures_delta.clear();
+    assert_eq!(a.undo.len(), n + 1, "one undo step, and not a Save");
+    let y2 = ((190.0 + 100.0 + 15.0) / 2.0_f64).round();
+    for (e, tx, ty) in [(e1, 90.0, 200.0), (e2, 410.0, 190.0)] {
+        assert_eq!(a.repo.val(e, "lineStyle"), Some(json!(0)));
+        let pts = crate::views::points_of(&a.repo, e);
+        let want = [(tx, ty), (tx, y2), (250.0, y2), (250.0, 100.0)];
+        assert_eq!(pts.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>(), want);
+    }
+    // the layout keeps the bends and squares the ends on the boxes
+    let ms = measure();
+    crate::views::layout_diagram(&mut a.repo, &ms, a.diagram.unwrap());
+    let pts = crate::views::points_of(&a.repo, e1);
+    assert_eq!(pts.len(), 4);
+    assert_eq!((pts[1].y, pts[2].x), (y2, 250.0));
+}
+
+#[test]
+fn update_check_offers_a_newer_release() {
+    use crate::update::{installer, newest, version};
+    assert_eq!(version("v0.2.3"), Some((0, 2, 3)));
+    assert_eq!(version("1.0"), None);
+    assert_eq!(version("v1.0.0-beta"), None);
+    let rel = |tag: &str, pre: bool| {
+        json!({"tag_name": tag, "prerelease": pre, "draft": false, "html_url": format!("https://example.org/{tag}"),
+            "assets": [{"name": format!("UMLCraft-{}-windows-x64.msi", &tag[1..]), "browser_download_url": "win.msi"},
+                       {"name": "UMLCraft-x-macos-universal.dmg", "browser_download_url": "mac.dmg"}]})
+    };
+    // the newest non-prerelease release above the running version, whatever the order
+    let list = json!([rel("v0.2.3", false), rel("v0.10.0", true), rel("v0.9.1", false), rel("v0.2.10", false)]);
+    let r = newest(&list, "0.2.3").unwrap();
+    assert_eq!((r.version.as_str(), r.page.as_str()), ("0.9.1", "https://example.org/v0.9.1"));
+    assert!(newest(&list, "0.9.1").is_none());
+    assert!(newest(&json!({"message": "rate limited"}), "0.1.0").is_none());
+    // the installer for this system: the .msi or the .dmg; Linux gets the release page
+    let assets: Vec<(String, String)> = [("UMLCraft-1.0.0-windows-x64.msi", "x64"), ("UMLCraft-1.0.0-windows-arm64.msi", "arm"), ("UMLCraft-1.0.0-macos-universal.dmg", "dmg")]
+        .iter()
+        .map(|(n, u)| (n.to_string(), u.to_string()))
+        .collect();
+    assert_eq!(installer(&assets, "windows", "x86_64").as_deref(), Some("x64"));
+    assert_eq!(installer(&assets, "windows", "aarch64").as_deref(), Some("arm"));
+    assert_eq!(installer(&assets, "macos", "aarch64").as_deref(), Some("dmg"));
+    assert_eq!(installer(&assets, "linux", "x86_64"), None);
+
+    // a release found opens the prompt; "no update" and failures are only reported when asked for
+    let mut a = App::new(None);
+    a.take_update(Ok(None), false);
+    a.take_update(Err("offline".into()), false);
+    assert!(a.boxes.is_empty() && a.message.is_none() && !a.modal_open());
+    a.take_update(Ok(None), true);
+    assert!(a.boxes[0].1.ends_with("is the newest version."));
+    a.take_update(Err("offline".into()), true);
+    assert_eq!(a.message, Some(("The update check failed.".into(), "offline".into())));
+    a.boxes.clear();
+    a.message = None;
+    a.take_update(Ok(Some(r)), false);
+    assert!(a.update_offer.is_some() && a.modal_open());
+    // the preference that turns the check at launch off
+    assert!(crate::prefs::items().iter().any(|i| i.1 == "checkUpdate.checkUpdateOnStart" && i.4 == json!(true)));
 }
