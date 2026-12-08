@@ -3993,6 +3993,11 @@ impl App {
         };
         let mut sidebar_handle = None;
         let mut navigator_handle = None;
+        // the toolbar strip runs down the window's right edge, beyond the navigator, so hiding the
+        // navigator leaves it where it is (main-view.html:12-66)
+        if self.show_toolbar {
+            Panel::right("toolbar").exact_size(TOOLBAR_WIDTH).show_separator_line(false).frame(Frame::NONE.fill(TOOLBAR())).show(ui, |ui| self.toolbar_ui(ui));
+        }
         if !self.show_sidebar {
             sidebar_handle = Some(Panel::left("sidebar-handle").exact_size(GRIP_HIDDEN).show_separator_line(false).frame(Frame::NONE.fill(LAYER0())).show(ui, handle).response.rect);
         }
@@ -4032,9 +4037,6 @@ impl App {
                 }
             });
             navigator_rect = Some(r.response.rect);
-        }
-        if self.show_toolbar {
-            Panel::right("toolbar").exact_size(TOOLBAR_WIDTH).show_separator_line(false).frame(Frame::NONE.fill(TOOLBAR())).show(ui, |ui| self.toolbar_ui(ui));
         }
         // the panels under the diagram, each with a splitter on top (panel-manager.js:56-82, 149-209)
         let mut bottoms: Vec<(&'static str, Rect)> = vec![];
