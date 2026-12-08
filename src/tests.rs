@@ -3347,27 +3347,29 @@ fn splitters_resize_and_collapse_panels() {
     drag(&mut a, (2.0, 300.0), (150.0, 300.0));
     assert!(a.show_sidebar);
     assert!((a.panel_size("sidebar") - 148.0).abs() < 4.0, "{}", a.panel_size("sidebar"));
-    // the navigator (the right panel) hides the same way, and keeps the size it had (issue #21)
+    // the navigator (the right panel) hides the same way, and keeps the size it had (issue #21);
+    // the toolbar strip is at the window's right edge, beyond it, and stays there
+    let tb = crate::ui::TOOLBAR_WIDTH;
     let nav = a.panel_size("navigator");
-    drag(&mut a, (1200.0 - nav, 300.0), (1199.0, 300.0));
+    drag(&mut a, (1200.0 - tb - nav, 300.0), (1199.0 - tb, 300.0));
     assert!(!a.show_navigator);
     assert_eq!(a.panel_size("navigator"), nav);
-    // its handle takes room of its own at the window edge: a click brings it back at that size
+    // its handle takes room of its own beside the toolbar: a click brings it back at that size
     let click = |a: &mut App, x: f32| {
         frame(a, vec![moved(x, 300.0)]);
         frame(a, vec![button(x, 300.0, true)]);
         frame(a, vec![button(x, 300.0, false)]);
         frame(a, vec![]);
     };
-    click(&mut a, 1196.0);
+    click(&mut a, 1196.0 - tb);
     assert!(a.show_navigator);
     assert_eq!(a.panel_size("navigator"), nav);
     // and dragging the handle out shows it at the dragged size
-    drag(&mut a, (1200.0 - nav, 300.0), (1199.0, 300.0));
+    drag(&mut a, (1200.0 - tb - nav, 300.0), (1199.0 - tb, 300.0));
     assert!(!a.show_navigator);
-    drag(&mut a, (1196.0, 300.0), (1000.0, 300.0));
+    drag(&mut a, (1196.0 - tb, 300.0), (1000.0, 300.0));
     assert!(a.show_navigator);
-    assert!((a.panel_size("navigator") - 196.0).abs() < 6.0, "{}", a.panel_size("navigator"));
+    assert!((a.panel_size("navigator") - (196.0 - tb)).abs() < 6.0, "{}", a.panel_size("navigator"));
     // a size dragged too small to use is not where View › Navigator brings it back
     a.panel_sizes.insert("navigator".into(), 12.0);
     a.set_panel(1, false);
@@ -9577,6 +9579,7 @@ fn an_interaction_dropped_on_a_sequence_diagram_is_used() {
 struct Recorder {
     ops: Vec<(String, crate::views::R)>,
     text_colors: Vec<crate::render::Rgba>,
+    text_styles: Vec<u8>,
 }
 impl crate::views::Measure for Recorder {
     fn width(&self, text: &str, _style: u8) -> f64 {
@@ -9593,9 +9596,10 @@ impl crate::render::Canvas for Recorder {
         }
     }
     fn ellipse(&mut self, _c: crate::views::P, _rx: f64, _ry: f64, _fill: Option<crate::render::Rgba>, _stroke: Option<crate::render::Rgba>) {}
-    fn text(&mut self, t: &str, b: crate::views::R, _align: i64, _style: u8, _size: f64, _color: crate::render::Rgba, _underline: bool) {
+    fn text(&mut self, t: &str, b: crate::views::R, _align: i64, style: u8, _size: f64, _color: crate::render::Rgba, _underline: bool) {
         self.ops.push((format!("text {t}"), b));
         self.text_colors.push(_color);
+        self.text_styles.push(style);
     }
 }
 
@@ -9852,4 +9856,29 @@ fn update_check_offers_a_newer_release() {
     assert!(a.update_offer.is_some() && a.modal_open());
     // the preference that turns the check at launch off
     assert!(crate::prefs::items().iter().any(|i| i.1 == "checkUpdate.checkUpdateOnStart" && i.4 == json!(true)));
+}
+
+#[test]
+fn abstract_operations_are_drawn_in_italics() {
+    let ms = measure();
+    let mut a = App::new(None);
+    let d = a.diagram.unwrap();
+    let c = a.change(|a| a.create_node("UMLClass", rect(40.0, 40.0, 160.0, 10.0))).unwrap();
+    let cm = a.repo.refd(c, "model").unwrap();
+    let op = a.change(|a| a.add_feature(cm, "UMLOperation")).unwrap();
+    a.change(|a| a.add_feature(cm, "UMLOperation"));
+    a.change(|a| a.repo.set(op, "isAbstract", json!(true)));
+    a.info = crate::views::layout_diagram(&mut a.repo, &ms, d);
+    let style = |a: &App, abs: bool| {
+        let row = a.repo.all().into_iter().find(|v| a.repo.ty(*v) == "UMLOperationView" && a.repo.refd(*v, "model").map(|m| a.repo.bool(m, "isAbstract")) == Some(abs)).unwrap();
+        let mut rec = Recorder::default();
+        crate::render::draw_label(&mut rec, &a.repo, row, crate::render::Rgba(0, 0, 0, 255));
+        rec.text_styles[0]
+    };
+    assert_eq!(style(&a, true), 2, "the abstract operation is italic");
+    assert_eq!(style(&a, false), 0, "the other one is upright");
+    // not abstract any more, it is upright again
+    a.change(|a| a.repo.set(op, "isAbstract", json!(false)));
+    a.info = crate::views::layout_diagram(&mut a.repo, &ms, d);
+    assert_eq!(style(&a, false), 0);
 }
