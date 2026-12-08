@@ -1981,14 +1981,20 @@ pub(crate) fn sync_list(r: &mut Repo, ms: &dyn Measure, comp: Eid, items: &[Eid]
         r.set(*iv, "text", json!(t));
         let st = r.bool(items[i], "isStatic");
         r.set(*iv, "underline", json!(st));
+        // an abstract operation is drawn in italics, the others upright: the italic bit of the row's
+        // font follows isAbstract, and its bold bit is kept
         let italic = if r.bool(items[i], "isAbstract") { 2 } else { 0 };
-        // an item with Inherit Style turned off keeps its own font (View.setup, core.js:1658-1666)
+        let style = (font_style_of(r, *iv) & !2) | italic as i64;
+        // an item with Inherit Style turned off keeps its own face and size (View.setup, core.js:1658-1666)
         if inherits(r, *iv) {
-            set_label_font(r, ms, *iv, None);
+            set_label_font(r, ms, *iv, Some(style));
+        } else {
+            let (face, size) = view_font(r, *iv);
+            r.set(*iv, "font", json!(font_str(&face, size, style)));
         }
         r.set(*iv, "wordWrap", json!(wrap));
         let k = item_size(r, ms, *iv) / ms.size().max(1.0);
-        let tw = k * if wrap { widest_word(ms, t, italic) } else { ms.width(t, italic) };
+        let tw = k * if wrap { widest_word(ms, t, style as u8) } else { ms.width(t, style as u8) };
         min_w = min_w.max(tw.ceil() + 2.0 * PAD);
     }
     let rows: Vec<Row> = shown.into_iter().map(|iv| Row { iv }).collect();

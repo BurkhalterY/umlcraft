@@ -9577,6 +9577,7 @@ fn an_interaction_dropped_on_a_sequence_diagram_is_used() {
 struct Recorder {
     ops: Vec<(String, crate::views::R)>,
     text_colors: Vec<crate::render::Rgba>,
+    text_styles: Vec<u8>,
 }
 impl crate::views::Measure for Recorder {
     fn width(&self, text: &str, _style: u8) -> f64 {
@@ -9593,9 +9594,10 @@ impl crate::render::Canvas for Recorder {
         }
     }
     fn ellipse(&mut self, _c: crate::views::P, _rx: f64, _ry: f64, _fill: Option<crate::render::Rgba>, _stroke: Option<crate::render::Rgba>) {}
-    fn text(&mut self, t: &str, b: crate::views::R, _align: i64, _style: u8, _size: f64, _color: crate::render::Rgba, _underline: bool) {
+    fn text(&mut self, t: &str, b: crate::views::R, _align: i64, style: u8, _size: f64, _color: crate::render::Rgba, _underline: bool) {
         self.ops.push((format!("text {t}"), b));
         self.text_colors.push(_color);
+        self.text_styles.push(style);
     }
 }
 
@@ -9852,4 +9854,29 @@ fn update_check_offers_a_newer_release() {
     assert!(a.update_offer.is_some() && a.modal_open());
     // the preference that turns the check at launch off
     assert!(crate::prefs::items().iter().any(|i| i.1 == "checkUpdate.checkUpdateOnStart" && i.4 == json!(true)));
+}
+
+#[test]
+fn abstract_operations_are_drawn_in_italics() {
+    let ms = measure();
+    let mut a = App::new(None);
+    let d = a.diagram.unwrap();
+    let c = a.change(|a| a.create_node("UMLClass", rect(40.0, 40.0, 160.0, 10.0))).unwrap();
+    let cm = a.repo.refd(c, "model").unwrap();
+    let op = a.change(|a| a.add_feature(cm, "UMLOperation")).unwrap();
+    a.change(|a| a.add_feature(cm, "UMLOperation"));
+    a.change(|a| a.repo.set(op, "isAbstract", json!(true)));
+    a.info = crate::views::layout_diagram(&mut a.repo, &ms, d);
+    let style = |a: &App, abs: bool| {
+        let row = a.repo.all().into_iter().find(|v| a.repo.ty(*v) == "UMLOperationView" && a.repo.refd(*v, "model").map(|m| a.repo.bool(m, "isAbstract")) == Some(abs)).unwrap();
+        let mut rec = Recorder::default();
+        crate::render::draw_label(&mut rec, &a.repo, row, crate::render::Rgba(0, 0, 0, 255));
+        rec.text_styles[0]
+    };
+    assert_eq!(style(&a, true), 2, "the abstract operation is italic");
+    assert_eq!(style(&a, false), 0, "the other one is upright");
+    // not abstract any more, it is upright again
+    a.change(|a| a.repo.set(op, "isAbstract", json!(false)));
+    a.info = crate::views::layout_diagram(&mut a.repo, &ms, d);
+    assert_eq!(style(&a, false), 0);
 }
