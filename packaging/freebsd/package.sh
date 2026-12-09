@@ -2,7 +2,7 @@
 # Builds UMLCraft on FreeBSD and writes to dist/release:
 #   umlcraft-<version>.pkg                       install with: pkg add umlcraft-<version>.pkg
 #   umlcraft-<version>-freebsd-<arch>.tar.gz     portable archive
-# Needs: rust, pkgconf, gtk3, libxkbcommon, mesa-libs (pkg install -y rust pkgconf gtk3 libxkbcommon mesa-libs)
+# Needs: rust (rustup or the rust package), pkgconf, gtk3, libxkbcommon, mesa-libs (pkg install -y rust pkgconf gtk3 libxkbcommon mesa-libs)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source packaging/env.sh
