@@ -1,9 +1,11 @@
 //! The update check: at launch (`checkUpdate.checkUpdateOnStart`) and from Help › Check for
 //! Updates, a thread asks GitHub for the project's releases. A release newer than this build opens
 //! the "Update available" prompt, with Download (the installer for this system, else the release
-//! page), What's New and Later, as the ArtCraft apps do at start (issue #20).
+//! page), What's New and Later, as the ArtCraft apps do at start (issue #20). A launch asks at
+//! most once a day and reuses the last answer otherwise (see [`Cache`]).
 
 use serde_json::Value;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
 
 /// The project's releases, newest first.
@@ -76,32 +78,146 @@ pub fn newest(json: &Value, running: &str) -> Option<Release> {
     })
 }
 
-/// Ask GitHub on a thread of its own; the window is repainted when the answer is in.
-pub fn spawn(ctx: egui::Context) -> Receiver<Outcome> {
+/// How long the answer of a check at launch is reused: GitHub lets one address make 60
+/// unauthenticated API requests an hour, shared by every program behind it, so a launch asks at
+/// most once a day. Help › Check for Updates always asks.
+pub const LAUNCH_INTERVAL: u64 = 24 * 60 * 60;
+
+/// The last check, kept between runs in `update-check.json` next to the preferences: when it was
+/// made (seconds since 1970, failed ones too), and GitHub's last answer with its ETag, so that a
+/// release list that has not changed comes back as a "304 Not Modified", which GitHub does not
+/// count against the limit.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Cache {
+    pub checked: u64,
+    pub etag: Option<String>,
+    pub body: Option<String>,
+}
+
+impl Cache {
+    pub fn default_path() -> Option<PathBuf> {
+        crate::prefs::default_path().map(|p| p.with_file_name("update-check.json"))
+    }
+
+    /// The file's cache; a missing or broken file is an empty one.
+    pub fn load(path: &Path) -> Cache {
+        let v: Value = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+        let s = |k: &str| v[k].as_str().map(str::to_string);
+        Cache { checked: v["checked"].as_u64().unwrap_or(0), etag: s("etag"), body: s("body") }
+    }
+
+    /// Write the file through a temporary one, so that another instance never reads half of it.
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let v = serde_json::json!({ "checked": self.checked, "etag": self.etag, "body": self.body });
+        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+        std::fs::write(&tmp, v.to_string())?;
+        std::fs::rename(&tmp, path)
+    }
+}
+
+/// GitHub's answer to one request: the release list and its ETag, or `None` for "304 Not
+/// Modified" (the list of the ETag sent).
+pub type Answer = Result<Option<(Option<String>, String)>, String>;
+
+/// One check at `now`. At launch (not `manual`), a check made less than [`LAUNCH_INTERVAL`] ago
+/// is not repeated: its answer is read again from the cache. Otherwise `ask` is called with the
+/// cached ETag, and the cache takes the time and the new answer.
+pub fn check(cache: &mut Cache, now: u64, manual: bool, ask: impl FnOnce(Option<&str>) -> Answer) -> Outcome {
+    let recent = cache.checked <= now && now - cache.checked < LAUNCH_INTERVAL;
+    if !manual && recent {
+        return Ok(cache.body.as_deref().and_then(|b| serde_json::from_str(b).ok()).and_then(|j| newest(&j, env!("CARGO_PKG_VERSION"))));
+    }
+    cache.checked = now;
+    match ask(cache.etag.as_deref().filter(|_| cache.body.is_some()))? {
+        Some((etag, body)) => {
+            cache.etag = etag;
+            cache.body = Some(body);
+        }
+        None if cache.body.is_none() => return Err("GitHub answered \"Not Modified\" without a release list.".into()),
+        None => {}
+    }
+    let json: Value = serde_json::from_str(cache.body.as_deref().unwrap_or_default()).map_err(|e| e.to_string())?;
+    Ok(newest(&json, env!("CARGO_PKG_VERSION")))
+}
+
+/// Why GitHub refused a request, from its status, its `x-ratelimit-remaining`,
+/// `x-ratelimit-reset` (seconds since 1970) and `retry-after` headers and its JSON body. A 403 is
+/// only the rate limit when GitHub says so; otherwise its own message is shown.
+pub fn refusal(status: u16, remaining: Option<&str>, reset: Option<&str>, retry_after: Option<&str>, body: &str, now: u64) -> String {
+    let message = serde_json::from_str::<Value>(body).ok().and_then(|v| v["message"].as_str().map(str::to_string));
+    let limited = status == 429
+        || status == 403 && (remaining.map(str::trim) == Some("0") || retry_after.is_some() || message.as_deref().is_some_and(|m| m.to_lowercase().contains("rate limit")));
+    if limited {
+        let wait = retry_after
+            .and_then(|r| r.trim().parse::<u64>().ok())
+            .or_else(|| reset.and_then(|r| r.trim().parse::<u64>().ok()).map(|r| r.saturating_sub(now)));
+        return match wait {
+            Some(w) => {
+                let min = w.div_ceil(60).max(1);
+                format!("GitHub's limit of requests from this network is reached; try again in {min} minute{}.", if min == 1 { "" } else { "s" })
+            }
+            None => "GitHub's limit of requests from this network is reached; try again later.".into(),
+        };
+    }
+    match message {
+        Some(m) => format!("GitHub answered {status}: {m}"),
+        None => format!("GitHub answered {status}."),
+    }
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Check on a thread of its own, with the cache file; the window is repainted when the answer is in.
+pub fn spawn(ctx: egui::Context, manual: bool) -> Receiver<Outcome> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
-        let _ = tx.send(fetch());
+        let path = Cache::default_path();
+        let mut cache = path.as_deref().map(Cache::load).unwrap_or_default();
+        let before = cache.clone();
+        let outcome = check(&mut cache, now(), manual, ask);
+        if cache != before {
+            if let Some(p) = &path {
+                let _ = cache.save(p);
+            }
+        }
+        let _ = tx.send(outcome);
         ctx.request_repaint();
     });
     rx
 }
 
-fn fetch() -> Outcome {
+/// One request to GitHub, with the ETag of the last answer.
+fn ask(etag: Option<&str>) -> Answer {
     let builder = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(15)).try_proxy_from_env(true);
     #[cfg(windows)]
     let builder = builder.tls_connector(std::sync::Arc::new(native_tls::TlsConnector::new().map_err(|e| e.to_string())?));
     let agent = builder.build();
-    let resp = agent
+    let mut req = agent
         .get(RELEASES_API)
         .set("Accept", "application/vnd.github+json")
-        .set("User-Agent", concat!("UMLCraft/", env!("CARGO_PKG_VERSION")))
-        .call()
-        .map_err(|e| match e {
-            ureq::Error::Status(403 | 429, _) => "GitHub refused too many checks; try again later.".to_string(),
-            e => e.to_string(),
-        })?;
-    let json: Value = serde_json::from_reader(resp.into_reader()).map_err(|e| e.to_string())?;
-    Ok(newest(&json, env!("CARGO_PKG_VERSION")))
+        .set("User-Agent", concat!("UMLCraft/", env!("CARGO_PKG_VERSION")));
+    if let Some(e) = etag {
+        req = req.set("If-None-Match", e);
+    }
+    let resp = req.call().map_err(|e| match e {
+        ureq::Error::Status(code, r) => {
+            let (remaining, reset, retry) = (r.header("x-ratelimit-remaining").map(str::to_string), r.header("x-ratelimit-reset").map(str::to_string), r.header("retry-after").map(str::to_string));
+            let body = r.into_string().unwrap_or_default();
+            refusal(code, remaining.as_deref(), reset.as_deref(), retry.as_deref(), &body, now())
+        }
+        e => e.to_string(),
+    })?;
+    if resp.status() == 304 {
+        return Ok(None);
+    }
+    let etag = resp.header("etag").map(str::to_string);
+    let body = resp.into_string().map_err(|e| e.to_string())?;
+    Ok(Some((etag, body)))
 }
 
 impl crate::app::App {
@@ -110,7 +226,7 @@ impl crate::app::App {
     pub fn check_for_updates(&mut self, ctx: &egui::Context, manual: bool) {
         match &mut self.update_rx {
             Some((_, m)) => *m |= manual,
-            None => self.update_rx = Some((spawn(ctx.clone()), manual)),
+            None => self.update_rx = Some((spawn(ctx.clone(), manual), manual)),
         }
     }
 

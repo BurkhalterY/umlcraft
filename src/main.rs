@@ -288,7 +288,8 @@ fn main() -> eframe::Result {
                     }
                 }
                 a.validate_in_background = Some(cc.egui_ctx.clone());
-                a.check_updates_on_start = true;
+                // not in debug builds, so that development runs leave GitHub's limit alone
+                a.check_updates_on_start = !cfg!(debug_assertions);
             }
             // a screenshot opens its file at once; a window shows its splash screen first
             if shot {
