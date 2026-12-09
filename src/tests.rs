@@ -3364,6 +3364,8 @@ fn splitters_resize_and_collapse_panels() {
     drag(&mut a, (260.0, 300.0), (1.0, 300.0));
     assert!(a.show_sidebar);
     assert_eq!(a.panel_size("sidebar"), crate::splitter::MIN_SIDE);
+    // and the diagram starts right after it
+    assert_eq!(a.canvas_rect.unwrap().left(), crate::splitter::MIN_SIDE);
     drag(&mut a, (4.0, 300.0), (150.0, 300.0));
     assert!((a.panel_size("sidebar") - 150.0).abs() < 4.0, "{}", a.panel_size("sidebar"));
     // the navigator (the right panel, at the window edge) stops at 4 px the same way
@@ -3375,6 +3377,11 @@ fn splitters_resize_and_collapse_panels() {
     assert_eq!(a.canvas_rect.unwrap().right(), 1200.0 - crate::splitter::MIN_SIDE - crate::ui::TOOLBAR_WIDTH);
     drag(&mut a, (1196.0, 300.0), (1000.0, 300.0));
     assert!((a.panel_size("navigator") - 200.0).abs() < 6.0, "{}", a.panel_size("navigator"));
+    // the toolbar strip's edge against the diagram shows no resize cursor: egui's own panel
+    // resizing, which resized nothing there, is off
+    let x = 1201.5 - a.panel_size("navigator") - crate::ui::TOOLBAR_WIDTH;
+    let out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), events: vec![moved(x, 300.0)], ..Default::default() }, |ui| a.window_ui(ui));
+    assert_eq!(out.platform_output.cursor_icon, egui::CursorIcon::Default);
     // hidden from the View menu, it stays a 4 px strip that a drag brings back
     a.set_panel(1, false);
     frame(&mut a, vec![]);
