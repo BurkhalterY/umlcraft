@@ -3991,22 +3991,25 @@ impl App {
             let mid = r.center();
             ui.painter().line_segment([mid - Vec2::new(0.0, 16.0), mid + Vec2::new(0.0, 16.0)], egui::Stroke::new(2.0, c));
         };
+        // egui's own resizing is off on every side panel: the splitters below do it, and an egui grab
+        // zone would show the resize cursor and catch clicks meant for a splitter or a hidden panel's
+        // handle without resizing anything (the toolbar strip's took the handle's right edge)
         let mut sidebar_handle = None;
         let mut navigator_handle = None;
         // the toolbar strip runs down the window's right edge, beyond the navigator, so hiding the
         // navigator leaves it where it is (main-view.html:12-66)
         if self.show_toolbar {
-            Panel::right("toolbar").exact_size(TOOLBAR_WIDTH).show_separator_line(false).frame(Frame::NONE.fill(TOOLBAR())).show(ui, |ui| self.toolbar_ui(ui));
+            Panel::right("toolbar").resizable(false).exact_size(TOOLBAR_WIDTH).show_separator_line(false).frame(Frame::NONE.fill(TOOLBAR())).show(ui, |ui| self.toolbar_ui(ui));
         }
         if !self.show_sidebar {
-            sidebar_handle = Some(Panel::left("sidebar-handle").exact_size(GRIP_HIDDEN).show_separator_line(false).frame(Frame::NONE.fill(LAYER0())).show(ui, handle).response.rect);
+            sidebar_handle = Some(Panel::left("sidebar-handle").resizable(false).exact_size(GRIP_HIDDEN).show_separator_line(false).frame(Frame::NONE.fill(LAYER0())).show(ui, handle).response.rect);
         }
         if !self.show_navigator {
-            navigator_handle = Some(Panel::right("navigator-handle").exact_size(GRIP_HIDDEN).show_separator_line(false).frame(Frame::NONE.fill(LAYER0())).show(ui, handle).response.rect);
+            navigator_handle = Some(Panel::right("navigator-handle").resizable(false).exact_size(GRIP_HIDDEN).show_separator_line(false).frame(Frame::NONE.fill(LAYER0())).show(ui, handle).response.rect);
         }
         if self.show_sidebar {
             let w = self.panel_size("sidebar");
-            let r = Panel::left("sidebar").exact_size(w).show_separator_line(false).frame(Frame::NONE.fill(LAYER0())).show(ui, |ui| {
+            let r = Panel::left("sidebar").resizable(false).exact_size(w).show_separator_line(false).frame(Frame::NONE.fill(LAYER0())).show(ui, |ui| {
                 let mut toolbox = None;
                 if self.show_toolbox {
                     // Working Diagrams keeps 40 px, also when the window gets smaller (sidebar-view.js:69-75, 150-156)
@@ -4023,7 +4026,7 @@ impl App {
         }
         if self.show_navigator {
             let w = self.panel_size("navigator");
-            let r = Panel::right("navigator").exact_size(w).show_separator_line(false).frame(Frame::NONE.fill(LAYER0())).show(ui, |ui| {
+            let r = Panel::right("navigator").resizable(false).exact_size(w).show_separator_line(false).frame(Frame::NONE.fill(LAYER0())).show(ui, |ui| {
                 let mut editors = None;
                 if self.show_editors {
                     // Model Explorer keeps 40 px (navigator-view.js:65-71, 151-157)

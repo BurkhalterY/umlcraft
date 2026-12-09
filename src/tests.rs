@@ -3370,6 +3370,18 @@ fn splitters_resize_and_collapse_panels() {
     drag(&mut a, (1196.0 - tb, 300.0), (1000.0, 300.0));
     assert!(a.show_navigator);
     assert!((a.panel_size("navigator") - (196.0 - tb)).abs() < 6.0, "{}", a.panel_size("navigator"));
+    // the whole handle answers, up to its last pixel against the toolbar strip, whose edge
+    // shows no resize cursor of its own
+    a.set_panel(1, false);
+    frame(&mut a, vec![]);
+    click(&mut a, 1199.5 - tb);
+    assert!(a.show_navigator, "a click on the handle's right edge shows the navigator");
+    a.set_panel(1, false);
+    frame(&mut a, vec![]);
+    drag(&mut a, (1199.5 - tb, 300.0), (1000.0, 300.0));
+    assert!(a.show_navigator, "a drag from the handle's right edge shows the navigator");
+    let out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), events: vec![moved(1201.5 - tb, 300.0)], ..Default::default() }, |ui| a.window_ui(ui));
+    assert_eq!(out.platform_output.cursor_icon, egui::CursorIcon::Default, "the toolbar strip does not resize");
     // a size dragged too small to use is not where View › Navigator brings it back
     a.panel_sizes.insert("navigator".into(), 12.0);
     a.set_panel(1, false);
