@@ -1,16 +1,18 @@
 //! Panel splitters (utils/resizer.js, ui/panel-manager.js): the sidebar, the navigator, the Toolbox,
 //! the Editors and the panels under the diagram can be resized by dragging their inner edge.
 //!
-//! Dragging a collapsible panel below 10 px hides it, and it keeps the size it had before the drag;
-//! a hidden sidebar or navigator leaves a visible handle at the window edge: dragging it out shows
-//! the panel at the dragged size, and a click shows it at its kept size. Sizes are kept in the
-//! preferences as `_viewState.<panel>.size`.
+//! Dragging a panel under the diagram below 10 px hides it, and it keeps the size it had before the
+//! drag. The sidebar and navigator are never hidden by a drag: they stop at 4 px, so their edge can
+//! always be dragged back; hidden from the View menu, they stay a 4 px strip, dragged out the same
+//! way. Sizes are kept in the preferences as `_viewState.<panel>.size`.
 
 use crate::app::App;
 use egui::{CursorIcon, Id, Rect, Sense};
 
 /// Panels below this many pixels while dragged are hidden (resizer.js:303-323).
 pub const COLLAPSE_BELOW: f32 = 10.0;
+/// The sidebar and navigator never get narrower when dragged, rather than being hidden.
+pub const MIN_SIDE: f32 = 4.0;
 /// The Toolbox and Editors never get smaller (main-view.html:54, 60).
 pub const MIN_SPLIT: f32 = 60.0;
 /// The view above the Toolbox or Editors keeps at least this height (sidebar-view.js:18, navigator-view.js:18).
@@ -75,36 +77,20 @@ impl App {
         }
     }
 
-    /// A splitter along `edge` of `rect` (the panel's rectangle; for a hidden panel, with `shown`
-    /// false, the handle it leaves, which a click also opens). Returns what the drag or click asks
-    /// for, if anything.
-    pub fn splitter(&mut self, ui: &egui::Ui, id: &'static str, rect: Rect, edge: Edge, shown: bool, min: f32, max: f32, collapsible: bool) -> Option<Split> {
+    /// A splitter along `edge` of `rect`, the panel's rectangle, which is `size` wide or high as
+    /// shown. Returns what the drag asks for, if anything.
+    pub fn splitter(&mut self, ui: &egui::Ui, id: &'static str, rect: Rect, edge: Edge, size: f32, min: f32, max: f32, collapsible: bool) -> Option<Split> {
         let strip = match edge {
-            _ if !shown => rect,
             Edge::Right => Rect::from_x_y_ranges(rect.right() - GRIP / 2.0..=rect.right() + GRIP / 2.0, rect.y_range()),
             Edge::Left => Rect::from_x_y_ranges(rect.left() - GRIP / 2.0..=rect.left() + GRIP / 2.0, rect.y_range()),
             Edge::Top => Rect::from_x_y_ranges(rect.x_range(), rect.top() - GRIP / 2.0..=rect.top() + GRIP / 2.0),
         };
-        let r = ui.interact(strip, Id::new(("splitter", id)), if shown { Sense::drag() } else { Sense::click_and_drag() });
+        let r = ui.interact(strip, Id::new(("splitter", id)), Sense::drag());
         if r.hovered() || r.dragged() {
             ui.ctx().set_cursor_icon(if edge == Edge::Top { CursorIcon::ResizeVertical } else { CursorIcon::ResizeHorizontal });
         }
         if r.drag_started() {
-            self.split_drag = Some((id, if shown { self.panel_size(id) } else { 0.0 }, 0.0));
-        }
-        let r = if shown {
-            r
-        } else {
-            r.on_hover_text(match id {
-                "sidebar" => "Drag or click to show Working Diagrams and the Toolbox",
-                "navigator" => "Drag or click to show the Model Explorer and the Editors",
-                _ => "Drag or click to show the panel",
-            })
-        };
-        if !shown && r.clicked() {
-            let s = self.restore_size(id).min(max).max(min);
-            self.panel_sizes.insert(id.to_string(), s);
-            return Some(Split::Resize(s));
+            self.split_drag = Some((id, size, 0.0));
         }
         let mut out = None;
         if r.dragged() {

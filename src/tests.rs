@@ -3309,6 +3309,25 @@ fn old_projects_send_subjects_to_the_back() {
 }
 
 #[test]
+fn a_press_ends_when_the_pointer_leaves() {
+    use crate::ui::release_on_pointer_gone;
+    use egui::{pos2, Event, PointerButton};
+    let button = |x: f32, pressed: bool| Event::PointerButton { pos: pos2(x, 300.0), button: PointerButton::Primary, pressed, modifiers: Default::default() };
+    // a drag that leaves the window is let go where the pointer was last seen
+    let mut ev = vec![Event::PointerMoved(pos2(1199.0, 300.0)), Event::PointerGone];
+    release_on_pointer_gone(&mut ev, &[PointerButton::Primary], Some(pos2(1150.0, 300.0)));
+    assert_eq!(ev, vec![Event::PointerMoved(pos2(1199.0, 300.0)), button(1199.0, false), Event::PointerGone]);
+    // a press and a leave in the same frame
+    let mut ev = vec![button(10.0, true), Event::PointerGone];
+    release_on_pointer_gone(&mut ev, &[], None);
+    assert_eq!(ev, vec![button(10.0, true), button(10.0, false), Event::PointerGone]);
+    // no button down, or one let go already: nothing changes
+    let mut ev = vec![button(10.0, false), Event::PointerGone];
+    release_on_pointer_gone(&mut ev, &[PointerButton::Primary], Some(pos2(10.0, 300.0)));
+    assert_eq!(ev, vec![button(10.0, false), Event::PointerGone]);
+}
+
+#[test]
 fn splitters_resize_and_collapse_panels() {
     use crate::splitter::{drag_result, Split};
     assert_eq!(drag_result(200.0, -195.0, 0.0, 900.0, true), Split::Hide);
@@ -3341,47 +3360,28 @@ fn splitters_resize_and_collapse_panels() {
     drag(&mut a, (200.0, 300.0), (260.0, 300.0));
     assert_eq!(a.panel_size("sidebar"), 260.0);
     assert!(a.show_sidebar);
-    // below 10 px it hides, and its handle at the window edge brings it back
-    drag(&mut a, (260.0, 300.0), (5.0, 300.0));
-    assert!(!a.show_sidebar);
-    drag(&mut a, (2.0, 300.0), (150.0, 300.0));
+    // it is not hidden by a drag: it stops at 4 px, and its edge drags it back out
+    drag(&mut a, (260.0, 300.0), (1.0, 300.0));
     assert!(a.show_sidebar);
-    assert!((a.panel_size("sidebar") - 148.0).abs() < 4.0, "{}", a.panel_size("sidebar"));
-    // the navigator (the right panel) hides the same way, and keeps the size it had (issue #21);
-    // the toolbar strip is at the window's right edge, beyond it, and stays there
-    let tb = crate::ui::TOOLBAR_WIDTH;
+    assert_eq!(a.panel_size("sidebar"), crate::splitter::MIN_SIDE);
+    drag(&mut a, (4.0, 300.0), (150.0, 300.0));
+    assert!((a.panel_size("sidebar") - 150.0).abs() < 4.0, "{}", a.panel_size("sidebar"));
+    // the navigator (the right panel, at the window edge) stops at 4 px the same way
     let nav = a.panel_size("navigator");
-    drag(&mut a, (1200.0 - tb - nav, 300.0), (1199.0 - tb, 300.0));
-    assert!(!a.show_navigator);
-    assert_eq!(a.panel_size("navigator"), nav);
-    // its handle takes room of its own beside the toolbar: a click brings it back at that size
-    let click = |a: &mut App, x: f32| {
-        frame(a, vec![moved(x, 300.0)]);
-        frame(a, vec![button(x, 300.0, true)]);
-        frame(a, vec![button(x, 300.0, false)]);
-        frame(a, vec![]);
-    };
-    click(&mut a, 1196.0 - tb);
+    drag(&mut a, (1200.0 - nav, 300.0), (1199.0, 300.0));
     assert!(a.show_navigator);
-    assert_eq!(a.panel_size("navigator"), nav);
-    // and dragging the handle out shows it at the dragged size
-    drag(&mut a, (1200.0 - tb - nav, 300.0), (1199.0 - tb, 300.0));
-    assert!(!a.show_navigator);
-    drag(&mut a, (1196.0 - tb, 300.0), (1000.0, 300.0));
-    assert!(a.show_navigator);
-    assert!((a.panel_size("navigator") - (196.0 - tb)).abs() < 6.0, "{}", a.panel_size("navigator"));
-    // the whole handle answers, up to its last pixel against the toolbar strip, whose edge
-    // shows no resize cursor of its own
+    assert_eq!(a.panel_size("navigator"), crate::splitter::MIN_SIDE);
+    // its contents, wider than 4 px, neither widen it nor push the toolbar strip over it
+    assert_eq!(a.canvas_rect.unwrap().right(), 1200.0 - crate::splitter::MIN_SIDE - crate::ui::TOOLBAR_WIDTH);
+    drag(&mut a, (1196.0, 300.0), (1000.0, 300.0));
+    assert!((a.panel_size("navigator") - 200.0).abs() < 6.0, "{}", a.panel_size("navigator"));
+    // hidden from the View menu, it stays a 4 px strip that a drag brings back
     a.set_panel(1, false);
     frame(&mut a, vec![]);
-    click(&mut a, 1199.5 - tb);
-    assert!(a.show_navigator, "a click on the handle's right edge shows the navigator");
-    a.set_panel(1, false);
-    frame(&mut a, vec![]);
-    drag(&mut a, (1199.5 - tb, 300.0), (1000.0, 300.0));
-    assert!(a.show_navigator, "a drag from the handle's right edge shows the navigator");
-    let out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), events: vec![moved(1201.5 - tb, 300.0)], ..Default::default() }, |ui| a.window_ui(ui));
-    assert_eq!(out.platform_output.cursor_icon, egui::CursorIcon::Default, "the toolbar strip does not resize");
+    assert_eq!(a.canvas_rect.unwrap().right(), 1200.0 - crate::splitter::MIN_SIDE - crate::ui::TOOLBAR_WIDTH);
+    drag(&mut a, (1197.0, 300.0), (1000.0, 300.0));
+    assert!(a.show_navigator);
+    assert!((a.panel_size("navigator") - 200.0).abs() < 6.0, "{}", a.panel_size("navigator"));
     // a size dragged too small to use is not where View › Navigator brings it back
     a.panel_sizes.insert("navigator".into(), 12.0);
     a.set_panel(1, false);

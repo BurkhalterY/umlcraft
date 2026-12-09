@@ -26,8 +26,6 @@ pub const DOCS_URL: &str = "https://github.com/BurkhalterY/umlcraft#readme";
 pub const RELEASES_URL: &str = "https://github.com/BurkhalterY/umlcraft/releases";
 /// Help > Forum: UMLCraft has no forum, so its issues on GitHub (help:forum, default-commands.js:1164-1166).
 pub const FORUM_URL: &str = "https://github.com/BurkhalterY/umlcraft/issues";
-/// The width of the handle a hidden sidebar or navigator leaves at the window edge (resizer.js:238-258).
-const GRIP_HIDDEN: f32 = 8.0;
 
 static LIGHT_THEME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -3924,6 +3922,58 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.window_ui(ui);
     }
+
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        // under X11 the pointer leaves the window mid-drag and the release still comes, so only
+        // Wayland needs this
+        if on_wayland() {
+            let (down, pos) = ctx.input(|i| {
+                let p = &i.pointer;
+                let down = [egui::PointerButton::Primary, egui::PointerButton::Secondary, egui::PointerButton::Middle].into_iter().filter(|b| p.button_down(*b)).collect::<Vec<_>>();
+                (down, p.latest_pos())
+            });
+            release_on_pointer_gone(&mut raw_input.events, &down, pos);
+        }
+    }
+}
+
+/// Whether the window runs on Wayland, which winit picks whenever a Wayland display is set.
+fn on_wayland() -> bool {
+    cfg!(all(unix, not(target_os = "macos"))) && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+}
+
+/// Ends a press when the pointer leaves the window with a button down, as if it was let go where
+/// it was last seen. In full screen on Wayland the pointer leaves at the screen's edge, and
+/// egui-winit drops the release that comes while it is outside, so a splitter dragged to the edge
+/// went on resizing after the button was up.
+pub fn release_on_pointer_gone(events: &mut Vec<egui::Event>, down: &[egui::PointerButton], pos: Option<Pos2>) {
+    let mut down = down.to_vec();
+    let mut pos = pos;
+    let mut modifiers = egui::Modifiers::default();
+    let mut out = Vec::with_capacity(events.len());
+    for e in events.drain(..) {
+        match &e {
+            egui::Event::PointerMoved(p) => pos = Some(*p),
+            egui::Event::PointerButton { pos: p, button, pressed, modifiers: m } => {
+                pos = Some(*p);
+                modifiers = *m;
+                down.retain(|b| b != button);
+                if *pressed {
+                    down.push(*button);
+                }
+            }
+            egui::Event::PointerGone => {
+                if let Some(p) = pos {
+                    for button in down.drain(..) {
+                        out.push(egui::Event::PointerButton { pos: p, button, pressed: false, modifiers });
+                    }
+                }
+            }
+            _ => {}
+        }
+        out.push(e);
+    }
+    *events = out;
 }
 
 impl App {
@@ -3978,38 +4028,20 @@ impl App {
         if self.show_statusbar {
             Panel::bottom("status").exact_size(STATUSBAR_HEIGHT).show_separator_line(false).frame(Frame::NONE.fill(LAYER1())).show(ui, |ui| self.status_ui(ui));
         }
-        use crate::splitter::{Edge, Split, KEEP_ABOVE, MIN_SPLIT};
+        use crate::splitter::{Edge, Split, KEEP_ABOVE, MIN_SIDE, MIN_SPLIT};
         let area = ui.available_rect_before_wrap();
-        let mut sidebar_rect = None;
-        let mut navigator_rect = None;
-        // a hidden sidebar or navigator leaves a handle of its own at the window edge, to drag or
-        // click it back; it takes room, so it covers no button
-        let handle = |ui: &mut egui::Ui| {
-            let r = ui.max_rect();
-            let hot = ui.rect_contains_pointer(r);
-            let c = if hot { ACCENT() } else { DIM() };
-            let mid = r.center();
-            ui.painter().line_segment([mid - Vec2::new(0.0, 16.0), mid + Vec2::new(0.0, 16.0)], egui::Stroke::new(2.0, c));
-        };
         // egui's own resizing is off on every side panel: the splitters below do it, and an egui grab
-        // zone would show the resize cursor and catch clicks meant for a splitter or a hidden panel's
-        // handle without resizing anything (the toolbar strip's took the handle's right edge)
-        let mut sidebar_handle = None;
-        let mut navigator_handle = None;
-        // the toolbar strip runs down the window's right edge, beyond the navigator, so hiding the
-        // navigator leaves it where it is (main-view.html:12-66)
-        if self.show_toolbar {
-            Panel::right("toolbar").resizable(false).exact_size(TOOLBAR_WIDTH).show_separator_line(false).frame(Frame::NONE.fill(TOOLBAR())).show(ui, |ui| self.toolbar_ui(ui));
-        }
-        if !self.show_sidebar {
-            sidebar_handle = Some(Panel::left("sidebar-handle").resizable(false).exact_size(GRIP_HIDDEN).show_separator_line(false).frame(Frame::NONE.fill(LAYER0())).show(ui, handle).response.rect);
-        }
-        if !self.show_navigator {
-            navigator_handle = Some(Panel::right("navigator-handle").resizable(false).exact_size(GRIP_HIDDEN).show_separator_line(false).frame(Frame::NONE.fill(LAYER0())).show(ui, handle).response.rect);
-        }
-        if self.show_sidebar {
-            let w = self.panel_size("sidebar");
-            let r = Panel::left("sidebar").resizable(false).exact_size(w).show_separator_line(false).frame(Frame::NONE.fill(LAYER0())).show(ui, |ui| {
+        // zone would show a resize cursor that resizes nothing
+        // a hidden sidebar or navigator stays a 4 px strip with its splitter, so it can always be
+        // dragged back out
+        let sidebar_rect = {
+            let shown = self.show_sidebar;
+            let w = if shown { self.panel_size("sidebar") } else { MIN_SIDE };
+            Panel::left("sidebar").resizable(false).exact_size(w).show_separator_line(false).frame(Frame::NONE.fill(LAYER0())).show(ui, |ui| {
+                if !shown {
+                    return;
+                }
+                let ui = &mut fixed_width(ui);
                 let mut toolbox = None;
                 if self.show_toolbox {
                     // Working Diagrams keeps 40 px, also when the window gets smaller (sidebar-view.js:69-75, 150-156)
@@ -4019,14 +4051,19 @@ impl App {
                 }
                 self.working_ui(ui);
                 if let Some((rect, max)) = toolbox {
-                    self.splitter(ui, "toolbox", rect, Edge::Top, true, MIN_SPLIT, max, false);
+                    self.splitter(ui, "toolbox", rect, Edge::Top, rect.height(), MIN_SPLIT, max, false);
                 }
             });
-            sidebar_rect = Some(r.response.rect);
-        }
-        if self.show_navigator {
-            let w = self.panel_size("navigator");
-            let r = Panel::right("navigator").resizable(false).exact_size(w).show_separator_line(false).frame(Frame::NONE.fill(LAYER0())).show(ui, |ui| {
+            Rect::from_x_y_ranges(area.left()..=area.left() + w, area.y_range())
+        };
+        let navigator_rect = {
+            let shown = self.show_navigator;
+            let w = if shown { self.panel_size("navigator") } else { MIN_SIDE };
+            Panel::right("navigator").resizable(false).exact_size(w).show_separator_line(false).frame(Frame::NONE.fill(LAYER0())).show(ui, |ui| {
+                if !shown {
+                    return;
+                }
+                let ui = &mut fixed_width(ui);
                 let mut editors = None;
                 if self.show_editors {
                     // Model Explorer keeps 40 px (navigator-view.js:65-71, 151-157)
@@ -4036,10 +4073,15 @@ impl App {
                 }
                 self.explorer_ui(ui);
                 if let Some((rect, max)) = editors {
-                    self.splitter(ui, "editors", rect, Edge::Top, true, MIN_SPLIT, max, false);
+                    self.splitter(ui, "editors", rect, Edge::Top, rect.height(), MIN_SPLIT, max, false);
                 }
             });
-            navigator_rect = Some(r.response.rect);
+            Rect::from_x_y_ranges(area.right() - w..=area.right(), area.y_range())
+        };
+        // the toolbar strip runs down the right edge of the centre area, between the diagram and
+        // the navigator (main-view.html:12-66, toolbar-view.js:32-70)
+        if self.show_toolbar {
+            Panel::right("toolbar").resizable(false).exact_size(TOOLBAR_WIDTH).show_separator_line(false).frame(Frame::NONE.fill(TOOLBAR())).show(ui, |ui| self.toolbar_ui(ui));
         }
         // the panels under the diagram, each with a splitter on top (panel-manager.js:56-82, 149-209)
         let mut bottoms: Vec<(&'static str, Rect)> = vec![];
@@ -4066,26 +4108,22 @@ impl App {
         });
         // splitters last, so that they win over the canvas under their edge
         let others = |a: &App, me: &str| {
-            let side = |id: &str, shown: bool| if shown && id != me { a.panel_size(id) } else { 0.0 };
+            let side = |id: &str, shown: bool| if id == me { 0.0 } else if shown { a.panel_size(id) } else { MIN_SIDE };
             side("sidebar", a.show_sidebar) + side("navigator", a.show_navigator) + if a.show_toolbar { TOOLBAR_WIDTH } else { 0.0 }
         };
-        let max = (area.width() - others(self, "sidebar")).max(0.0);
-        let rect = sidebar_rect.or(sidebar_handle).unwrap_or(Rect::from_x_y_ranges(area.left()..=area.left() + GRIP_HIDDEN, area.y_range()));
-        match self.splitter(ui, "sidebar", rect, Edge::Right, self.show_sidebar, 0.0, max, true) {
-            Some(Split::Hide) => self.show_sidebar = false,
-            Some(Split::Resize(_)) => self.show_sidebar = true,
-            None => {}
+        // the sidebar and navigator are not hidden by a drag: they stop at 4 px, so their edge can
+        // always be dragged back; dragging a hidden one shows it
+        let max = (area.width() - others(self, "sidebar")).max(MIN_SIDE);
+        if self.splitter(ui, "sidebar", sidebar_rect, Edge::Right, sidebar_rect.width(), MIN_SIDE, max, false).is_some() {
+            self.show_sidebar = true;
         }
-        let max = (area.width() - others(self, "navigator")).max(0.0);
-        let rect = navigator_rect.or(navigator_handle).unwrap_or(Rect::from_x_y_ranges(area.right() - GRIP_HIDDEN..=area.right(), area.y_range()));
-        match self.splitter(ui, "navigator", rect, Edge::Left, self.show_navigator, 0.0, max, true) {
-            Some(Split::Hide) => self.show_navigator = false,
-            Some(Split::Resize(_)) => self.show_navigator = true,
-            None => {}
+        let max = (area.width() - others(self, "navigator")).max(MIN_SIDE);
+        if self.splitter(ui, "navigator", navigator_rect, Edge::Left, navigator_rect.width(), MIN_SIDE, max, false).is_some() {
+            self.show_navigator = true;
         }
         for (id, rect) in bottoms {
             let max = (rect.bottom() - above - 20.0).max(MIN_SPLIT);
-            if self.splitter(ui, id, rect, Edge::Top, true, 0.0, max, true) == Some(Split::Hide) {
+            if self.splitter(ui, id, rect, Edge::Top, rect.height(), 0.0, max, true) == Some(Split::Hide) {
                 match id {
                     "validation" => self.show_validation = false,
                     "markdown" => self.show_markdown = false,
@@ -4111,6 +4149,16 @@ impl App {
         self.screenshots(&ctx);
         let _ = R::default();
     }
+}
+
+/// A child of a side panel's ui, clipped to the panel, for its contents: they never widen or shift
+/// the panel. Contents wider than a narrow panel (the Editors, the Toolbox) otherwise grew its
+/// rectangle, and the toolbar strip and the diagram were laid out from the wrong one.
+fn fixed_width(ui: &mut egui::Ui) -> egui::Ui {
+    let r = ui.max_rect();
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
+    child.set_clip_rect(ui.clip_rect().intersect(r));
+    child
 }
 
 /// The app icon as a texture, loaded once (packaging/icons).
