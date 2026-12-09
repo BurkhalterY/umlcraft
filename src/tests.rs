@@ -9878,6 +9878,62 @@ fn update_check_offers_a_newer_release() {
 }
 
 #[test]
+fn update_check_at_launch_asks_github_at_most_once_a_day() {
+    use crate::update::{check, refusal, Cache, LAUNCH_INTERVAL};
+    let list = json!([{"tag_name": "v999.0.0", "prerelease": false, "draft": false, "html_url": "https://example.org/v999", "assets": []}]).to_string();
+    let asked = std::cell::RefCell::new(Vec::<Option<String>>::new());
+    let ask = |answer: crate::update::Answer| {
+        let asked = &asked;
+        move |etag: Option<&str>| {
+            asked.borrow_mut().push(etag.map(str::to_string));
+            answer
+        }
+    };
+    let t0 = 1_000_000_000;
+    let mut c = Cache::default();
+    // the first check asks, without an ETag, and keeps the answer
+    let r = check(&mut c, t0, false, ask(Ok(Some((Some("\"e1\"".into()), list.clone()))))).unwrap().unwrap();
+    assert_eq!(r.version, "999.0.0");
+    assert_eq!((c.checked, c.etag.as_deref()), (t0, Some("\"e1\"")));
+    // a launch within the day reads the last answer again, without asking
+    let r2 = check(&mut c, t0 + LAUNCH_INTERVAL - 1, false, ask(Err("asked".into()))).unwrap().unwrap();
+    assert_eq!(r2.version, "999.0.0");
+    assert_eq!(asked.borrow().len(), 1);
+    // a clock set back does not keep the answer forever
+    check(&mut c, t0 - 10, false, ask(Ok(None))).unwrap();
+    assert_eq!(asked.borrow().len(), 2);
+    // Help › Check for Updates always asks, with the ETag; "304 Not Modified" reuses the list
+    let r3 = check(&mut c, t0, true, ask(Ok(None))).unwrap().unwrap();
+    assert_eq!(r3.version, "999.0.0");
+    assert_eq!(asked.borrow().last().unwrap().as_deref(), Some("\"e1\""));
+    // a failed check counts too, so that the next launch does not ask again
+    let mut d = Cache::default();
+    assert!(check(&mut d, t0, false, ask(Err("offline".into()))).is_err());
+    assert_eq!(d.checked, t0);
+    assert_eq!(check(&mut d, t0 + 60, false, ask(Err("asked".into()))), Ok(None));
+
+    // the cache survives a restart; a broken file is an empty cache
+    let dir = std::env::temp_dir().join(format!("umlcraft-update-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("update-check.json");
+    assert_eq!(Cache::load(&path), Cache::default());
+    c.save(&path).unwrap();
+    assert_eq!(Cache::load(&path), c);
+    std::fs::write(&path, "{broken").unwrap();
+    assert_eq!(Cache::load(&path), Cache::default());
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // a 403 is the rate limit only when GitHub says so
+    let limit = |m: &str| m.starts_with("GitHub's limit of requests from this network is reached");
+    assert_eq!(refusal(403, Some("0"), Some("1000000600"), None, "{}", t0), "GitHub's limit of requests from this network is reached; try again in 10 minutes.");
+    assert!(limit(&refusal(429, None, None, Some("30"), "", t0)) && refusal(429, None, None, Some("30"), "", t0).ends_with("in 1 minute."));
+    assert!(limit(&refusal(403, Some("12"), None, None, r#"{"message": "You have exceeded a secondary rate limit."}"#, t0)));
+    assert!(refusal(429, None, None, None, "", t0).ends_with("try again later."));
+    assert_eq!(refusal(403, Some("55"), None, None, r#"{"message": "Repository access blocked"}"#, t0), "GitHub answered 403: Repository access blocked");
+    assert_eq!(refusal(502, None, None, None, "<html>", t0), "GitHub answered 502.");
+}
+
+#[test]
 fn abstract_operations_are_drawn_in_italics() {
     let ms = measure();
     let mut a = App::new(None);
